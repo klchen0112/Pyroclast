@@ -537,6 +537,7 @@ impl Model {
         Ok(())
     }
     pub fn all(&self) -> usize { MOE * EXPERTS }
+    pub fn mtp_heat_steps(&self, drafted: usize) -> usize { if self.all() > MOE * EXPERTS { drafted } else { 0 } }
     pub fn moe_blocks(&self) -> Vec<usize> { (0..BLOCKS).collect() }
     /// The first files there were have kernels made for their formats alone.
     pub fn code(&self) -> &'static [u8] { if self.more { hip::gpu().deepseekm() } else { hip::gpu().deepseek() } }

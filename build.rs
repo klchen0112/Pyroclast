@@ -66,13 +66,13 @@ fn main() {
     };
     if let Some(c) = chips.iter().find(|c| !CHIPS.contains(&c.as_str())) { panic!("PYROCLAST_CHIPS: {c} is not one of {}", CHIPS.join(", ")); }
     // the long ones first, so that the short ones fill the gaps
-    let jobs: Vec<(&str, &String)> = ["nemochonk", "nemochonka", "nemochonki", "nemochonkm", "qwen4", "qwen4k", "qwen4k3", "qwen4km", "qwen4n", "qwen4i", "qwen4f", "qwen4a", "qwen4g", "deepseek", "deepseekm", "muse", "probe"].iter().flat_map(|n| chips.iter().map(move |c| (*n, c))).collect();
+    let jobs: Vec<(&str, &String)> = ["nemochonk", "nemochonka", "nemochonki", "nemochonkm", "qwen4", "qwen4k", "qwen4k3", "qwen4km", "qwen4n", "qwen4i", "qwen4f", "qwen4a", "qwen4g", "qwen4d", "deepseek", "deepseekm", "muse", "probe"].iter().flat_map(|n| chips.iter().map(move |c| (*n, c))).collect();
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(jobs.len());
     std::thread::scope(|s| for _ in 0..threads {
         s.spawn(|| while let Some((name, chip)) = jobs.get(next.fetch_add(1, Relaxed)) {
-            // qwen4k, qwen4k3, qwen4km, qwen4n, qwen4i: the kernels of Qwen4 once more, for 4-bit files, 3-bit files, files with mixed experts, files with NVFP4 experts and files with experts in i-quants; qwen4f: for Qwen3.8-Flash-Next; qwen4a and qwen4g: for files of the two in any other of the common formats; nemochonka: NemoChonk's for such files; nemochonki: NemoChonk's for files with experts in i-quants; nemochonkm: the same for files that have some in other formats beside them; deepseekm: DeepSeek's for files in any other of the common formats
-            let src = root.join("kernels").join(format!("{}.cpp", if name.starts_with("qwen4") { "qwen4" } else if name.starts_with("nemochonk") { "nemochonk" } else if name.starts_with("deepseek") { "deepseek" } else { name }));
+            // qwen4k, qwen4k3, qwen4km, qwen4n, qwen4i: the kernels of Qwen4 once more, for 4-bit files, 3-bit files, files with mixed experts, files with NVFP4 experts and files with experts in i-quants; qwen4f: for Qwen3.8-Flash-Next; qwen4a and qwen4g: for files of the two in any other of the common formats; qwen4d: Qwen4 DFlash2 draft model; nemochonka: NemoChonk's for such files; nemochonki: NemoChonk's for files with experts in i-quants; nemochonkm: the same for files that have some in other formats beside them; deepseekm: DeepSeek's for files in any other of the common formats
+            let src = root.join("kernels").join(format!("{}.cpp", if *name == "qwen4d" { "qwen4_dflash" } else if name.starts_with("qwen4") { "qwen4" } else if name.starts_with("nemochonk") { "nemochonk" } else if name.starts_with("deepseek") { "deepseek" } else { name }));
             let mut cmd = match &ccache {
                 Some(c) => { let mut cmd = Command::new(c); cmd.arg(&clang); cmd }
                 None => Command::new(&clang),
@@ -101,7 +101,7 @@ fn main() {
             if !st.success() { panic!("kernel compile failed: {} for {chip}", src.display()); }
         });
     });
-    let list: String = chips.iter().map(|c| format!("    (\"{c}\", include_bytes!(\"nemochonk-{c}.co\"), include_bytes!(\"qwen4-{c}.co\"), include_bytes!(\"probe-{c}.co\"), include_bytes!(\"qwen4k-{c}.co\"), include_bytes!(\"muse-{c}.co\"), include_bytes!(\"qwen4n-{c}.co\"), include_bytes!(\"qwen4k3-{c}.co\"), include_bytes!(\"qwen4i-{c}.co\"), include_bytes!(\"qwen4km-{c}.co\"), include_bytes!(\"deepseek-{c}.co\"), include_bytes!(\"qwen4f-{c}.co\"), include_bytes!(\"qwen4a-{c}.co\"), include_bytes!(\"nemochonka-{c}.co\"), include_bytes!(\"nemochonki-{c}.co\"), include_bytes!(\"qwen4g-{c}.co\"), include_bytes!(\"deepseekm-{c}.co\"), include_bytes!(\"nemochonkm-{c}.co\")),\n")).collect();
+    let list: String = chips.iter().map(|c| format!("    (\"{c}\", include_bytes!(\"nemochonk-{c}.co\"), include_bytes!(\"qwen4-{c}.co\"), include_bytes!(\"probe-{c}.co\"), include_bytes!(\"qwen4k-{c}.co\"), include_bytes!(\"muse-{c}.co\"), include_bytes!(\"qwen4n-{c}.co\"), include_bytes!(\"qwen4k3-{c}.co\"), include_bytes!(\"qwen4i-{c}.co\"), include_bytes!(\"qwen4km-{c}.co\"), include_bytes!(\"deepseek-{c}.co\"), include_bytes!(\"qwen4f-{c}.co\"), include_bytes!(\"qwen4a-{c}.co\"), include_bytes!(\"nemochonka-{c}.co\"), include_bytes!(\"nemochonki-{c}.co\"), include_bytes!(\"qwen4g-{c}.co\"), include_bytes!(\"deepseekm-{c}.co\"), include_bytes!(\"nemochonkm-{c}.co\"), include_bytes!(\"qwen4d-{c}.co\")),\n")).collect();
     std::fs::write(out.join("codes.rs"), format!("&[\n{list}]\n")).unwrap();
 }
 

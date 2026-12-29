@@ -3,6 +3,7 @@ pub mod any;
 mod avx2;
 mod avx512;
 pub mod chat;
+pub mod dflash;
 pub mod experts;
 pub mod eyes;
 pub mod grids;

@@ -123,7 +123,8 @@ fn kv_kv_block(kv: Kv) -> usize { ATTN * kv_kv_layer(kv) }
 /// Bytes of keys and values of one layer in one block, without the raw indexer keys that staging does not carry.
 fn kv_stage_layer(kv: Kv) -> usize { KV_POS * (kvq::per_position(kv) - 64 - 256) }
 const VT: usize = 6; // most tokens in one decode pass: one real token and the guesses; more would not fit into the registers
-const DRAFTS: usize = 3; // guesses in a row from the draft head
+const DRAFTS: usize = VT - 1; // guesses in a row from DFlash2 (or up to MTP_DRAFTS for MTP)
+const MTP_DRAFTS: usize = 3;
 const SEEN: usize = 2048; // pairs the draft head attends to; kernels know this number too
 const SHORT: usize = 32768; // the draft head only proposes the most common tokens: the first rows of the output head
 /// Tokens and milliseconds per pass, without and with guesses, until some have been timed; and the longest that one counts.
@@ -205,13 +206,16 @@ struct Near {
     now: Vec<[u32; 3]>,                      // the tokens of the next pass, each with the two before it
     next: Vec<u32>,                          // the tokens after the chunk that comes
     was: Vec<u32>,                           // the tokens the rows on their way are for
+    dflash: Option<super::dflash::Runner>,
+    dflash_seq: u32,
 }
 struct Asked { pos: usize, n: usize, job: std::thread::JoinHandle<Arc<Fetch>> }
 impl Near {
-    fn new(m: &Model, chunk: usize) -> Near {
-        let Some(r) = &m.rows else { return Near::default() };
+    fn new(m: &Model, sc: &Scratch, main: &Stream, chunk: usize) -> Result<Near, String> {
+        let dflash = if m.has_dflash() { Some(super::dflash::Runner::new(sc.dflash_buf, main)?) } else { None };
+        let Some(r) = &m.rows else { return Ok(Near { dflash, ..Near::default() }); };
         let get = |n: usize| hip::host_alloc(n * 16 * r.row(), true) as usize;
-        Near { on: true, ring: get(NEAR * VT), big: [get(chunk), get(chunk)], ..Near::default() }
+        Ok(Near { on: true, ring: get(NEAR * VT), big: [get(chunk), get(chunk)], dflash, ..Near::default() })
     }
 }
 impl Engine {
@@ -1941,20 +1945,35 @@ struct Scratch {
     past: Ptr, // every token of the sequence by position, for the n-grams
     place: Ptr, // positions of a chunk's tokens, with pictures
     join: Ptr, dst: Ptr, dkv: Ptr, // draft head: input, its own four streams, keys and values
+    dtaps: Ptr, dtaps_prefill: Ptr, has_dflash: bool, dflash_slot: super::dflash::Slot, dflash_buf: super::dflash::Buffers,
 }
 
 /// What each chat has of its own besides its state: the draft head's keys and values, and the list of its tokens for the n-grams.
 #[derive(Default)]
-struct Own { dkv: Ptr, past: Ptr }
-impl Own { fn new(v: &mut Vram) -> Own { Own { dkv: v.get((KV_POS + SEEN) * 1024), past: v.get((1 << 20) * 4 + 4096) } } }
+struct Own { dkv: Ptr, past: Ptr, dflash: super::dflash::Slot }
+impl Own {
+    fn new(v: &mut Vram, m: &Model) -> Own {
+        if m.has_dflash() {
+            Own { dkv: 0, past: v.get((1 << 20) * 4 + 4096), dflash: super::dflash::Slot::new(v) }
+        } else {
+            Own { dkv: v.get((KV_POS + SEEN) * 1024), past: v.get((1 << 20) * 4 + 4096), ..Own::default() }
+        }
+    }
+}
 
 impl Scratch {
     /// The buffers whose size is always the same.
-    fn fixed(v: &mut Vram) -> Scratch {
+    fn fixed(v: &mut Vram, m: &Model) -> Scratch {
+        let has_dflash = m.has_dflash();
+        let (join, dst, dkv, dtaps, dflash_slot, dflash_buf) = if has_dflash {
+            (0, 0, 0, v.get(VT * super::dflash::TAP_STRIDE), super::dflash::Slot::new(v), super::dflash::Buffers::alloc_vram(v))
+        } else {
+            (v.get(VT * 2 * WIDE * 4), v.get(VT * WIDE * 4), v.get((KV_POS + SEEN) * 1024), 0, super::dflash::Slot::default(), super::dflash::Buffers::default())
+        };
         Scratch {
             route: v.get(2048), sy: v.get(VT * XM * 4), ey: v.get(VT * KX * XM * 4), sg: v.get(256), hist: v.get(ABATCH * 2048 * 4), meta: v.get(ABATCH * 16), cnt: v.get(ABATCH * 1024),
             red: v.get(VT * 2048), vocab: v.get(VT * LOGITS * 4), token: v.get(256), past: v.get((1 << 20) * 4 + 4096), place: v.get((16384 + 8) * 8),
-            join: v.get(VT * 2 * WIDE * 4), dst: v.get(VT * WIDE * 4), dkv: v.get((KV_POS + SEEN) * 1024), ..Scratch::default()
+            join, dst, dkv, dtaps, has_dflash, dflash_slot, dflash_buf, ..Scratch::default()
         }
     }
     /// The same scratch with the buffers whose size depends on the number of tokens `c` in a chunk taken from `get`.
@@ -1964,11 +1983,12 @@ impl Scratch {
         let (dots, apart) = (abatch * AH * KEYS * 4, abatch * KEYS.div_ceil(if one { 32 } else { 64 }) * AH * 256 * 4);
         let part = if one { (VT * KX * H * 4).max((VT + 1) * ctx) } else { (c * KX * H * 4).max(64 << 20) };
         let (partp, interp) = (get(part), get(if one { dots + apart } else { (TASKS.min(c * KX).max(c) * XM * 2).max(dots + apart).max(SUB * PREP * 4).max(SUB / 16 * BLOCK) }));
+        let dtaps_prefill = if !one && self.has_dflash { get(super::dflash::prompt_tap_bytes()) } else { 0 };
         Scratch {
             st: get(c * WIDE * 4), xn: get(sub * WIDE * f), lo: get(sub * LOW * f), inj: get(c * 16), xa: get(c * H * 4), lat: get(c * H * f), um: get(c * H * f), us: get(c * H * f),
             logits: get(c * EXPERTS * 4), inter: interp, part: partp, proj: get(sub * GDIM * f), conv: get(if one { 0 } else { sub * GCONV * 2 }), o: get(sub.next_multiple_of(16) * AH * 256 * f), emb: get(sub * H * f),
             iq: get(sub * 512 * 4), aq: get(sub * AH * 256 * 4), blocks: get(abatch * BEST * 4), list: get(abatch * KEYS * 4), groups: get(if one { 4096 } else { 1 << 20 }), tasks: get(c * KX * 4 + 4096),
-            score: partp, score_len: part / 4, dots: interp, apart: interp + dots as Ptr, abatch, ..self
+            score: partp, score_len: part / 4, dots: interp, apart: interp + dots as Ptr, abatch, dtaps_prefill, ..self
         }
     }
     fn size(self, c: usize) -> usize { let mut at = 0usize; self.sized(&mut |n| { at += n.next_multiple_of(4096); 0 }, c, 0); at }
@@ -2179,11 +2199,19 @@ impl Engine {
     fn swap_own(&mut self, o: &mut Own) {
         std::mem::swap(&mut self.small.dkv, &mut o.dkv);
         std::mem::swap(&mut self.small.past, &mut o.past);
-        (self.sc.dkv, self.sc.past) = (self.small.dkv, self.small.past);
+        std::mem::swap(&mut self.small.dflash_slot, &mut o.dflash);
+        (self.sc.dkv, self.sc.past, self.sc.dflash_slot) = (self.small.dkv, self.small.past, self.small.dflash_slot);
     }
     fn past(&self, o: &Own) -> Ptr { o.past }
-    /// Where a pass leaves what the draft head wants to see of the model: the four streams after the last block.
-    fn for_draft(&self) -> Ptr { self.sc.st }
+    /// Where a pass leaves what the draft head wants to see of the model: the four streams after the last block (or DFlash2 taps).
+    fn for_draft(&self, n: usize) -> Ptr {
+        if self.m.has_dflash() {
+            let row = if n == 1 { self.step as usize % VT } else { 0 };
+            self.sc.dtaps + (row * super::dflash::TAP_STRIDE) as Ptr
+        } else {
+            self.sc.st
+        }
+    }
     /// Whether one pass can serve several chats, see `Rows` in engine.rs. With a rounded chat memory they take turns.
     fn shares(&self) -> bool { self.sk.is_none() && self.opt.kv == Kv::F16 }
     /// Where the rows of every chat begin, and how many there are, with their first position.
@@ -2228,6 +2256,12 @@ impl Engine {
         for (b, blk) in m.blocks.iter().enumerate() {
             self.hand_over(b);
             self.mix(&blk.amix, sc.xa, n);
+            if let Some(df) = &self.near.dflash {
+                if let Some(slot) = super::dflash::TAPS.iter().position(|&t| t == b) {
+                    let tap_row = if rows.is_none() && n == 1 { step as usize % VT } else { 0 };
+                    df.tap_decode(&s, sc.xa, sc.dtaps, slot, tap_row, n);
+                }
+            }
             match &blk.mixer {
                 Mixer::Gdn(g) => {
                     self.lin(g, n);
@@ -2445,7 +2479,7 @@ impl Engine {
     // ------------------------------------------------------------ draft head
     /// Shows the draft head `n` new pairs: the tokens at `ids` and the model's streams (at `hs`) for the tokens before them.
     /// Leaves its own streams in sc.st. In all of these functions sc is the draft head's scratch, see `drafting`.
-    fn draft_in(&self, d: &Draft, ids: Ptr, hs: Ptr, n: usize, at: usize) {
+    fn draft_in(&self, d: &Mtp, ids: Ptr, hs: Ptr, n: usize, at: usize) {
         let (k, s, sc, tn) = (self.k, self.main, &self.sc, n as u32);
         s.launch(k.m_join, (tn, 1), GH, &Join { table: self.m.embed_dev, ids, h: hs, ne: d.ne, nh: d.nh, y: sc.join, eps: self.m.eps });
         for i in 0..n { self.gemv(&d.join, sc.join + (i * 2 * WIDE * 4) as Ptr, sc.st + (i * WIDE * 4) as Ptr, 4); }
@@ -2454,11 +2488,11 @@ impl Engine {
         self.gemv_to(&d.attn.proj, sc.xa, sc.proj, n, ADIM);
         s.launch(k.m_prep, (NA + 2, tn), 256, &self.draft_attn(d, at, n));
     }
-    fn draft_attn(&self, d: &Draft, at: usize, n: usize) -> AttnA { AttnA { kv: self.sc.dkv + KV_BLOCK as Ptr, ..self.attn_args(&d.attn, at, n, 32) } }
+    fn draft_attn(&self, d: &Mtp, at: usize, n: usize) -> AttnA { AttnA { kv: self.sc.dkv + KV_BLOCK as Ptr, ..self.attn_args(&d.attn, at, n, 32) } }
     /// One guess: takes in `n` pairs, then puts the most likely token after the last one at `out` and into `host`.
     /// Returns where the streams are that led to it. Nothing here touches the model's own state.
     #[allow(clippy::too_many_arguments)]
-    fn draft_step(&self, d: &Draft, ids: Ptr, hs: Ptr, n: usize, at: usize, out: Ptr, host: Ptr, mail: Ptr) -> Ptr {
+    fn draft_step(&self, d: &Mtp, ids: Ptr, hs: Ptr, n: usize, at: usize, out: Ptr, host: Ptr, mail: Ptr) -> Ptr {
         self.draft_in(d, ids, hs, n, at);
         let (k, kt, s, sc, o) = (self.k, self.kt, self.main, &self.sc, n - 1);
         let keys = (at + n).min(SEEN);
@@ -2503,49 +2537,152 @@ impl Engine {
         self.sc = sc;
         r
     }
+    fn draft_ready(&self) -> bool {
+        if self.m.has_dflash() { self.small.dflash_slot.ready(self.tokens.len(), self.last_n) }
+        else { self.last_n > 0 }
+    }
+    fn draft_rewind(&mut self, pos: Option<usize>) {
+        if self.m.has_dflash() {
+            match pos { Some(p) => self.small.dflash_slot.rewind(p), None => self.small.dflash_slot.reset() }
+            self.sc.dflash_slot = self.small.dflash_slot;
+        }
+    }
+    fn record_draft_taps(&mut self, _: usize, _: usize) {}
+    fn trim_draft_taps(&mut self, _: usize) {}
+    fn set_chat_draft_taps(&mut self, _: usize, _: usize, _: usize) {}
+    fn keep_draft_shown(&mut self, _: usize) {}
+    fn draft_commit_single(&mut self, step: u64) {
+        let m = self.m.clone();
+        if let (Some(Draft::DFlash(w)), Some(df)) = (m.draft.as_ref(), self.near.dflash.as_ref()) {
+            let taps = self.small.dtaps + (step as usize % VT * super::dflash::TAP_STRIDE) as Ptr;
+            df.catch_up(&self.main, w, &mut self.small.dflash_slot, taps, 1);
+            self.sc.dflash_slot = self.small.dflash_slot;
+            self.last_n = 0;
+        }
+    }
+    fn draft_skip(&mut self, input: u32) {
+        if self.m.has_dflash() && self.last_n > 0 { self.draft_catch_up(input); }
+    }
     /// Guesses up to `most` tokens after `input`, going on while the chance that all of them are right is good enough.
     /// Returns where the pass finds [input, guesses], and the guesses with the draft head's own confidence.
     fn draft(&mut self, input: u32, most: usize, _: (f32, [f32; ROWS])) -> (Ptr, Vec<(u32, f32)>) {
         let m = self.m.clone();
-        let d = m.draft.as_ref().unwrap();
-        let c = self.new_pairs(input);
-        let gid = self.sc.token + 64;
-        self.main.launch(self.k.d_token, (1, 1), 1, &TokenA { token: gid, v: input });
-        let (mut out, mut all) = (vec![], 1.0);
-        let mut next = (self.pair_ids(), self.last_h, c, self.pairs);
-        for i in 0..most {
-            let host = unsafe { &*(self.guess_at(i) as *const [AtomicU32; 2]) };
-            host[0].store(u32::MAX, Release);
-            let (ids, hs, n, at) = next;
-            let h = self.drafting(|e| e.draft_step(d, ids, hs, n, at, gid + (i * 4 + 4) as Ptr, p(e.guess_at(i)), p(e.mails) as Ptr + ((MOE * VT + i) * MAIL) as Ptr));
-            next = (gid + (i * 4 + 4) as Ptr, h, 1, at + n);
-            self.flush();
-            spin(|| host[0].load(Acquire) != u32::MAX);
-            let (tok, prob) = (host[0].load(Acquire), f32::from_bits(host[1].load(Acquire)));
-            all *= self.trust[i][bin(prob)];
-            if all < self.opt.bar && i > 0 { break; }
-            out.push((tok, prob));
-            if self.near.on { let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x: &(u32, f32)| x.0)).collect(); self.soon(&more); }
-            if all < self.opt.bar * 1.6 { break; } // the next one would hardly pass
+        match m.draft.as_ref().unwrap() {
+            Draft::DFlash(w) => {
+                let df = self.near.dflash.as_ref().unwrap();
+                let most = most.min(super::dflash::MAX_DRAFTS);
+                self.near.dflash_seq = self.near.dflash_seq.wrapping_add(1).max(1);
+                let seq = self.near.dflash_seq;
+                let pending = self.last_n;
+                let taps = self.last_h;
+                let (main, ev7, k) = (self.main, self.ev[7], self.k);
+                let mut slot = self.small.dflash_slot;
+                let raw = df.draft(
+                    &main, w, &mut slot, taps, pending, input, most, seq,
+                    || main.hand_over(ev7),
+                    |ids_dev, emb_st, dummy_past, b| {
+                        main.launch(k.d_embed, (b as u32, 1), (H / 32) as u32, &Embed { table: m.embed_dev, ids: ids_dev, st: emb_st, past: dummy_past });
+                    },
+                    |pred_xn, logits_dst, n| {
+                        self.gemv_to(&m.head, pred_xn, logits_dst, n, LOGITS);
+                    },
+                );
+                self.small.dflash_slot = slot;
+                self.sc.dflash_slot = slot;
+                self.last_n = 0;
+                let (mut out, mut all) = (vec![], 1.0f32);
+                for (i, (tok, prob)) in raw.into_iter().enumerate() {
+                    all *= self.trust[i][bin(prob)];
+                    if all < self.opt.bar && i > 0 { break; }
+                    out.push((tok, prob));
+                    if self.near.on {
+                        let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x| x.0)).collect();
+                        self.soon(&more);
+                    }
+                    if all < self.opt.bar * 1.6 { break; }
+                }
+                let gid = self.sc.token + 64;
+                unsafe {
+                    let h = self.h_ids.add(self.ids_at);
+                    *h = input;
+                    for (i, &(tok, _)) in out.iter().enumerate() { *h.add(1 + i) = tok; }
+                    main.copy_h2d(gid, h as *const u8, (1 + out.len()) * 4);
+                }
+                (gid, out)
+            }
+            Draft::Mtp(d) => {
+                let most = most.min(MTP_DRAFTS);
+                let c = self.new_pairs(input);
+                let gid = self.sc.token + 64;
+                self.main.launch(self.k.d_token, (1, 1), 1, &TokenA { token: gid, v: input });
+                let (mut out, mut all) = (vec![], 1.0);
+                let mut next = (self.pair_ids(), self.last_h, c, self.pairs);
+                for i in 0..most {
+                    let host = unsafe { &*(self.guess_at(i) as *const [AtomicU32; 2]) };
+                    host[0].store(u32::MAX, Release);
+                    let (ids, hs, n, at) = next;
+                    let h = self.drafting(|e| e.draft_step(d, ids, hs, n, at, gid + (i * 4 + 4) as Ptr, p(e.guess_at(i)), p(e.mails) as Ptr + ((MOE * VT + i) * MAIL) as Ptr));
+                    next = (gid + (i * 4 + 4) as Ptr, h, 1, at + n);
+                    self.flush();
+                    spin(|| host[0].load(Acquire) != u32::MAX);
+                    let (tok, prob) = (host[0].load(Acquire), f32::from_bits(host[1].load(Acquire)));
+                    all *= self.trust[i][bin(prob)];
+                    if all < self.opt.bar && i > 0 { break; }
+                    out.push((tok, prob));
+                    if self.near.on { let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x: &(u32, f32)| x.0)).collect(); self.soon(&more); }
+                    if all < self.opt.bar * 1.6 { break; } // the next one would hardly pass
+                }
+                self.pairs += c;
+                (gid, out)
+            }
         }
-        self.pairs += c;
-        (gid, out)
     }
     /// Only NemoChonk's draft head keeps words of earlier chats.
     fn forget(&mut self) {}
     /// Before a pass with guesses from the text: the draft head still has to see the pairs of the last pass.
     fn draft_catch_up(&mut self, input: u32) {
-        if self.last_n == 0 { return; }
-        let (m, c) = (self.m.clone(), self.new_pairs(input));
-        let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
-        self.drafting(|e| e.draft_in(m.draft.as_ref().unwrap(), ids, hs, c, at));
-        self.pairs += c;
+        let m = self.m.clone();
+        match m.draft.as_ref() {
+            Some(Draft::DFlash(w)) => {
+                if self.last_n == 0 { return; }
+                if let Some(df) = self.near.dflash.as_ref() {
+                    df.catch_up(&self.main, w, &mut self.small.dflash_slot, self.last_h, self.last_n);
+                    self.sc.dflash_slot = self.small.dflash_slot;
+                }
+                self.last_n = 0;
+            }
+            Some(Draft::Mtp(d)) => {
+                if self.last_n == 0 { return; }
+                let c = self.new_pairs(input);
+                let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
+                self.drafting(|e| e.draft_in(d, ids, hs, c, at));
+                self.pairs += c;
+            }
+            None => {}
+        }
     }
     /// After a chunk of the prompt: the draft head sees its last pairs, as far as it looks back. Only their keys and values count.
     fn prompt_pairs(&mut self, ids: &[u32], at: usize, t: usize) {
         let m = self.m.clone();
-        let Some(d) = &m.draft else { return };
-        let (k, s, big) = (self.k, self.main, self.sc);
+        match &m.draft {
+            Some(Draft::DFlash(w)) => {
+                if let Some(df) = &self.near.dflash {
+                    let keep = t.min(super::dflash::WINDOW);
+                    let start_pos = self.tokens.len() + (t - keep);
+                    df.remember_prefill(&self.main, w, &mut self.small.dflash_slot, self.sc.dtaps_prefill, start_pos, keep);
+                    self.sc.dflash_slot = self.small.dflash_slot;
+                }
+                self.last_n = 0;
+                self.main.sync();
+            }
+            Some(Draft::Mtp(d)) => {
+                self.prompt_pairs_mtp(d, ids, at, t);
+            }
+            None => {}
+        }
+    }
+    fn prompt_pairs_mtp(&mut self, d: &Mtp, ids: &[u32], at: usize, t: usize) {
+        let (m, k, s, big) = (self.m.clone(), self.k, self.main, self.sc);
         let st = ids.len().saturating_sub(SEEN).max(at) - at;
         const N: usize = 256;
         // the buffers of the routed experts are free now
@@ -2660,6 +2797,14 @@ impl Engine {
                 self.stamp("enter");
                 let um = half(sc.um, o);
                 self.mix_many(&blk.amix, sc.xa, n);
+                if let Some(df) = &self.near.dflash {
+                    if let Some(slot) = super::dflash::TAPS.iter().position(|&tb| tb == b) {
+                        let first_keep = t.saturating_sub(super::dflash::WINDOW);
+                        let a = o.max(first_keep);
+                        let b_end = o + n;
+                        if a < b_end { df.tap_prefill(&s, sc.xa, sc.dtaps_prefill, slot, a - o, a - first_keep, b_end - a); }
+                    }
+                }
                 self.stamp("mix");
                 match &blk.mixer {
                     Mixer::Gdn(g) => {
@@ -2818,7 +2963,15 @@ impl Engine {
         }
         t("attention, output", 10, a.out.bytes(), &|| self.gemv(&a.out, sc.o, sc.um, 1));
         t("output head", 1, m.head.bytes(), &|| self.gemv(&m.head, sc.xa, sc.vocab, 1));
-        if let Some(d) = &m.draft { t("draft head, one guess", 0, 0, &|| { self.draft_step(d, p(self.h_ids), sc.xn, 1, 2048, sc.token + 68, p(self.guess_at(0)), p(self.mails) + (MOE * VT * MAIL) as Ptr); }); }
+        match &m.draft {
+            Some(Draft::Mtp(d)) => t("draft head, one guess", 0, 0, &|| { self.draft_step(d, p(self.h_ids), sc.xn, 1, 2048, sc.token + 68, p(self.guess_at(0)), p(self.mails) + (MOE * VT * MAIL) as Ptr); }),
+            Some(Draft::DFlash(w)) => {
+                if let Some(df) = &self.near.dflash {
+                    t("dflash2, block forward", 0, 0, &|| { df.forward_block(&s, w, &self.small.dflash_slot, 1 + super::dflash::MAX_DRAFTS, 2048, 0); });
+                }
+            }
+            None => {}
+        }
         println!("sum {:.2} ms per token", total / 1000.0);
         self.reset();
     }

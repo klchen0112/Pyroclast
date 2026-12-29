@@ -489,7 +489,7 @@ impl Engine {
         let (k, kt) = (Kernels::new(&module), Batched::new(&module));
         let (main, copy) = (Stream::new(), Stream::new());
         let mut v = Vram::new();
-        let zero = Scratch::fixed(&mut v);
+        let zero = Scratch::fixed(&mut v, &m);
         let sc = zero.sized(&mut |n| v.get(n), VT, opt.ctx.min(m.ctx));
         main.zero(sc.hist, ABATCH * 2048 * 4);
         if VOCAB < LOGITS { // rows past the vocabulary stay impossible
@@ -501,7 +501,7 @@ impl Engine {
         let state: [Ptr; RING] = std::array::from_fn(|i| if ONE_STATE { one } else if i < states { v.get(STATE) } else { 0 });
         for &s in &state[..states] { main.zero(s, STATE); }
         if opt.kv_spill > 0 && opt.slots > 1 { eprintln!("  --slots {}: not together with --kv-spill; one chat at a time", opt.slots); opt.slots = 1; }
-        let more: Vec<(Ptr, Own)> = (1..opt.slots).map(|_| { let s = v.get(STATE); main.zero(s, STATE); (s, Own::new(&mut v)) }).collect();
+        let more: Vec<(Ptr, Own)> = (1..opt.slots).map(|_| { let s = v.get(STATE); main.zero(s, STATE); (s, Own::new(&mut v, &m)) }).collect();
         let shown: Vec<Ptr> = (0..opt.slots).map(|_| if opt.slots > 1 { v.get((VT * SHOWN).next_multiple_of(4096)) } else { 0 }).collect();
         let table = v.get(ALL * 4 + FORESEEN);
         main.sync();
@@ -618,7 +618,7 @@ impl Engine {
             h_ids: co(c.max(64) * 4) as _, h_route: co(c * KX * 4) as _, h_wts: co(c * KX * 4) as _, h_lat: co(c * XI * 2) as _, h_on: co(c * KX) as _, h_cpu: co(c * XO * 4) as _,
             h_groups: co(1 << 20) as _, h_tasks: co(c * KX * 4 + 4096) as _, h_table: co(ALL * 4) as _, flag: co(4096) as _, flag_seq: 0,
             h_adjust: std::ptr::null_mut(), adjust: [0; VT], usual: 0..VOCAB as u32, pictures: vec![], eyes: None, placed: (0, 0, 0),
-            cpu_part: vec![0.0; CPU_TASKS * XO], cpu_lat: vec![0.0; c * XI], opt, pcie: 0.0, times: [0.0; 6], near: Near::new(&m, c), m: Arc::new(m),
+            cpu_part: vec![0.0; CPU_TASKS * XO], cpu_lat: vec![0.0; c * XI], opt, pcie: 0.0, times: [0.0; 6], near: Near::new(&m, &sc, &main, c)?, m: Arc::new(m),
         };
         if e.m.store.on_ssd {
             let (m, s) = (e.m.clone(), e.copy);
@@ -1174,7 +1174,8 @@ impl Engine {
         if want_logits || sample.is_some() { self.gemv(&m.head, sc.xa, lg, n); }
         if let Some((sp, us)) = sample { self.draw(lg, step, 0, n, sp, us); }
         self.ring = (self.ring + n) % self.states;
-        (self.last_h, self.last_n) = (self.for_draft(), n);
+        (self.last_h, self.last_n) = (self.for_draft(n), n);
+        self.record_draft_taps(if n == 1 { step as usize % VT } else { 0 }, n);
         self.step += 1;
         s.record(self.ev[(step % 8) as usize]); // hands the pass to the GPU
         self.near_over();
@@ -1276,7 +1277,8 @@ impl Engine {
         self.adjust = [0; VT];
         let mut repeats = if w.begun { w.repeats.take() } else { Repeats::new(sp.penalty, self.usual.clone(), self.tokens.iter().copied().chain(lead).chain([first]).collect()) };
         if repeats.is_some() && self.h_adjust.is_null() { self.h_adjust = hip::host_alloc(VT * PENALIZED * 8, true) as _; }
-        let most = if self.opt.guess == 0 { 0 } else { self.opt.copy.clamp(self.opt.guess.min(DRAFTS), self.widest() - 1) };
+        let cap = DRAFTS.min(self.widest() - 1);
+        let most = if self.opt.guess == 0 { 0 } else { self.opt.copy.clamp(self.opt.guess.min(cap), self.widest() - 1) };
         if most > 0 && !w.begun { self.look.start(&self.tokens, lead.unwrap_or(first)); if lead.is_some() { self.look.push(first); } }
         self.service(true);
         let m_draft = self.m.draft.is_some() && most > 0;
@@ -1324,7 +1326,7 @@ impl Engine {
                 let at = self.tokens.len() + 1;
                 // A long match in the text beats the draft head; otherwise the draft head guesses, unless it did not pay lately.
                 let copy = !text.is_empty() && room > 0 && self.look.rate[self.look.class] > if m_draft { 0.8 } else { 0.4 };
-                if copy || (m_draft && self.last_n > 0 && room > 0 && self.rest == 0) {
+                if copy || (m_draft && self.draft_ready() && room > 0 && self.rest == 0) {
                     self.soon(&[input]);
                     let (ids, guess, sure) = if copy {
                         unsafe { *self.h_ids.add(8) = input; std::ptr::copy_nonoverlapping(text.as_ptr(), self.h_ids.add(9), text.len()); }
@@ -1375,8 +1377,9 @@ let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
                     self.pace[1].1 += 0.03 * (ms - self.pace[1].1);
                     if self.pace[1].1 / self.pace[1].0 > self.pace[0].1 * 1.02 { self.rest = 60; self.pace[1] = PACE[1]; } // slower than without
                     self.last_n = used;
+                    self.trim_draft_taps(used);
                     { let mut g = self.svc.cache.lock().unwrap(); g.1.passes += 1; g.1.guesses += guess.len() as u64; g.1.right += used as u64 - 1;
-                        for i in 0..if self.m.all() > MOE * EXPERTS { drafted } else { 0 } { let ids = unsafe { std::ptr::read_volatile(&(*(self.mails as *const u8).add((MOE * VT + i) * MAIL).cast::<Mail>()).ids) }; for e in ids { g.0.heat[MOE * EXPERTS + e as usize % EXPERTS] += DRAFT_WORTH / self.opt.memory; } } }
+                        for i in 0..self.m.mtp_heat_steps(drafted) { let ids = unsafe { std::ptr::read_volatile(&(*(self.mails as *const u8).add((MOE * VT + i) * MAIL).cast::<Mail>()).ids) }; for e in ids { g.0.heat[MOE * EXPERTS + e as usize % EXPERTS] += DRAFT_WORTH / self.opt.memory; } } }
                     self.ring = (self.ring + self.states - (n - used)) % self.states;
                     on_gpu = false;
                     hold = false;
@@ -1386,6 +1389,7 @@ let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
                 hold = false;
             }
             if !on_gpu { self.set_token(input); on_gpu = true; }
+            if m_draft && ahead == 0 { self.draft_skip(input); }
             if self.step_by_step() { last = Instant::now(); }
             while ahead < 1 + if repeats.is_some() || self.step_by_step() { 0 } else { AHEAD as usize } && got + ahead < max && !(hold && ahead > 0) {
                 let pos = self.tokens.len() + ahead;
@@ -1404,6 +1408,7 @@ let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
             let drawn = self.drawn(step, 0);
             let pos = self.tokens.len();
             self.tokens.push(input);
+            self.draft_commit_single(step);
             got += 1;
             ahead -= 1;
             seen += 1;
@@ -1433,7 +1438,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
                 self.main.sync();
                 // If the stop token was already processed by the run-ahead, keep that state: the next turn starts after it.
                 let keep = (ahead > 0) as usize;
-                if keep > 0 { self.tokens.push(input); }
+                if keep > 0 { self.tokens.push(input); self.draft_commit_single(step + 1); }
                 if ahead > keep { self.last_n = 0; } // the hidden state at hand belongs to a dropped token
                 self.ring = (self.ring + self.states - (ahead - keep)) % self.states;
                 break;
@@ -1490,6 +1495,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
                 self.now(g);
                 self.pass(p(self.h_ids) + (i * n * 4) as Ptr, self.tokens.len(), g.len(), None, logits.is_some());
                 self.tokens.extend_from_slice(g);
+                if g.len() == 1 { self.draft_commit_single(step); } else { self.draft_skip(0); }
                 if let Some(f) = &mut logits { for t in 0..g.len() { let l = self.read_logits(self.logits_at(step, g.len(), t)); f(&l); } }
             }
             self.main.sync();
@@ -1736,6 +1742,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
     /// Puts what the draft head has yet to see of a chat where no other chat's pass overwrites it. The chat is in its entry.
     fn keep_shown(&mut self, i: usize) {
         #[repr(C)] #[derive(Clone, Copy)] struct Cp { dst: Ptr, src: Ptr }
+        self.keep_draft_shown(i);
         let c = &mut self.chats[i];
         if SHOWN == 0 { c.last_n = 0; }
         if c.last_n == 0 || c.last_h == c.shown { return; }
@@ -1796,6 +1803,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
         self.main.sync();
         self.tokens = self.chats[j].tokens[..pos].to_vec();
         self.restored();
+        self.draft_rewind(None);
         self.mark(true);
     }
     /// The chat in slot `i` goes to RAM if there is room for it, and its slot is empty.
@@ -1881,13 +1889,13 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
             if m_draft { self.draft_catch_up(input); }
             return (text.clone(), vec![], text);
         }
-        if !m_draft || self.last_n == 0 || room == 0 || way == 0 { return (vec![], vec![], text); }
+        if !m_draft || !self.draft_ready() || room == 0 || way == 0 { if m_draft { self.draft_skip(input); } return (vec![], vec![], text); }
         let (luck, at) = (if draw_mode(sp) == 2 { 1.0 / sp.temp } else { 0.0 }, self.tokens.len());
         let (_, mut g) = self.draft(input, room.min(self.opt.guess).min(DRAFTS), (luck, std::array::from_fn(|i| uniform(sp.seed, at + i))));
         if way == 1 { let sure = (0..g.len()).take_while(|&i| self.trust[i][bin(g[i].1)] >= SURE).count(); g.truncate(sure); }
         if self.m.all() > MOE * EXPERTS {
             let mut c = self.svc.cache.lock().unwrap();
-            for i in 0..g.len() { for e in unsafe { std::ptr::read_volatile(&(*(self.mails as *const u8).add((MOE * VT + i) * MAIL).cast::<Mail>()).ids) } { c.0.heat[MOE * EXPERTS + e as usize % EXPERTS] += DRAFT_WORTH / self.opt.memory; } }
+            for i in 0..self.m.mtp_heat_steps(g.len()) { for e in unsafe { std::ptr::read_volatile(&(*(self.mails as *const u8).add((MOE * VT + i) * MAIL).cast::<Mail>()).ids) } { c.0.heat[MOE * EXPERTS + e as usize % EXPERTS] += DRAFT_WORTH / self.opt.memory; } }
         }
         (g.iter().map(|x| x.0).collect(), g.iter().map(|x| x.1).collect(), text)
     }
@@ -1996,7 +2004,8 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
                     if stop || !right { break; }
                 }
                 news += used;
-                let at_draft = self.for_draft();
+                let at_draft = self.for_draft(rows.n);
+                self.set_chat_draft_taps(i, r0, used);
                 let c = &mut self.chats[i];
                 std::mem::swap(&mut self.state[free[r0 + used - 1]], &mut c.state);
                 (c.last_h, c.last_n) = (at_draft + (r0 * SHOWN) as Ptr, used);
@@ -2077,6 +2086,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
         self.main.sync();
         self.pairs = self.pairs.saturating_sub(self.tokens.len() - pos);
         self.last_n = 0;
+        self.draft_rewind(Some(pos));
         self.tokens.truncate(pos);
         if self.win > 0 {
             let blocks = self.tokens.len().div_ceil(KV_POS);
@@ -2213,6 +2223,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
         }
         self.tokens = p.tokens;
         self.restored();
+        self.draft_rewind(None);
         (self.pairs, self.last_n) = (0, 0); // the draft head starts afresh: that costs a few guesses, no correctness
     }
     /// Back to an empty context. Only measurements and checks call this; the server goes from chat to chat with `prepare`.
@@ -2223,6 +2234,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
         self.main.sync();
         self.tokens.clear();
         self.turned();
+        self.draft_rewind(None);
         (self.pairs, self.last_n) = (0, 0);
         while let Some(m) = self.marks.pop() { self.spare.push(m.buf); }
         self.first = 0;

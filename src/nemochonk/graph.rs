@@ -1371,7 +1371,7 @@ struct Scratch {
 
 impl Scratch {
     /// The buffers whose size is always the same.
-    fn fixed(v: &mut Vram) -> Scratch {
+    fn fixed(v: &mut Vram, _: &Model) -> Scratch {
         Scratch { st: 0, xa: 0, xr: 0, um: 0, us: 0, uu: 0, logits: 0, lat: 0, inter: 0, part: 0, proj: 0, conv: 0, o: 0, iq: 0, aq: 0, aiw: 0, list: 0, groups: 0, tasks: 0, score: 0, score_len: 0, dots: 0, apart: 0, abatch: 0,
             route: v.get(2048), hid: v.get(VT * (KX * I + 12288) * 4), hist: v.get(ABATCH * 2048 * 4), meta: v.get(ABATCH * 16), cnt: v.get(ABATCH * 1024), red: v.get(VT * 2048), vocab: v.get(VT * VOCAB * 4), token: v.get(256),
             join: v.get(VT * 2 * H * 4), res: v.get(VT * H * 4), na: v.get(VT * H * 4), nb: v.get(VT * H * 4), dh: v.get(H * 4), dkv: v.get(KV_POS * 1280), guessed: v.get((FEW + EXTRA) * 4),
@@ -1400,7 +1400,7 @@ impl Scratch {
 struct Near { ids: *mut u32, slot: Vec<u16>, n: usize, next: usize, filled: bool }
 impl Near {
     const NONE: u16 = u16::MAX;
-    fn new(_: &Model, _: usize) -> Near { Near::over(hip::host_alloc(EXTRA * 4, true) as *mut u32) }
+    fn new(_: &Model, _: &Scratch, _: &Stream, _: usize) -> Result<Near, String> { Ok(Near::over(hip::host_alloc(EXTRA * 4, true) as *mut u32)) }
     /// `ids`: room for EXTRA numbers, page-locked unless no GPU is to read them.
     fn over(ids: *mut u32) -> Near {
         for i in 0..EXTRA { unsafe { ids.add(i).write_volatile(FEW as u32); } }
@@ -1430,7 +1430,7 @@ impl Near {
 /// What each chat has of its own besides its state: the draft head's keys and values.
 #[derive(Default)]
 struct Own { dkv: Ptr }
-impl Own { fn new(v: &mut Vram) -> Own { Own { dkv: v.get(KV_POS * 1280) } } }
+impl Own { fn new(v: &mut Vram, _: &Model) -> Own { Own { dkv: v.get(KV_POS * 1280) } } }
 impl Engine {
     fn swap_own(&mut self, o: &mut Own) { std::mem::swap(&mut self.small.dkv, &mut o.dkv); self.sc.dkv = self.small.dkv; }
     fn past(&self, _: &Own) -> Ptr { 0 }
@@ -1514,7 +1514,15 @@ impl Engine {
         self.main.launch(self.k.t_row, (t as u32, 1), 256, &Top { v, hist: 0, meta: 0, cnt: 0, out, stride: stride as i32, n0: n0 as i32, inc: 1, level: 0 });
     }
     /// Where a pass leaves what the draft head wants to see of the model.
-    fn for_draft(&self) -> Ptr { self.sc.xa }
+    fn for_draft(&self, _: usize) -> Ptr { self.sc.xa }
+    fn draft_ready(&self) -> bool { self.last_n > 0 }
+    fn draft_rewind(&mut self, _: Option<usize>) {}
+    fn draft_commit_single(&mut self, _: u64) {}
+    fn draft_skip(&mut self, _: u32) {}
+    fn record_draft_taps(&mut self, _: usize, _: usize) {}
+    fn trim_draft_taps(&mut self, _: usize) {}
+    fn set_chat_draft_taps(&mut self, _: usize, _: usize, _: usize) {}
+    fn keep_draft_shown(&mut self, _: usize) {}
     /// Whether one pass can serve several chats, see `Rows` in engine.rs.
     fn shares(&self) -> bool { self.opt.kv == Kv::F16 } // the kernels for several chats read f16
     /// The 40 blocks for `n` tokens; their final hidden states land in sc.xa. With `rows` they belong to several chats, and `pos` means nothing.

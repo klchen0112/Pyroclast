@@ -102,7 +102,7 @@ struct Scratch {
 /// What each chat has of its own besides its state: nothing.
 #[derive(Default)]
 struct Own;
-impl Own { fn new(_: &mut Vram) -> Own { Own } }
+impl Own { fn new(_: &mut Vram, _: &Model) -> Own { Own } }
 impl Engine {
     fn swap_own(&mut self, _: &mut Own) {}
     fn past(&self, _: &Own) -> Ptr { 0 }
@@ -110,7 +110,7 @@ impl Engine {
 
 impl Scratch {
     /// The buffers whose size is always the same.
-    fn fixed(v: &mut Vram) -> Scratch {
+    fn fixed(v: &mut Vram, _: &Model) -> Scratch {
         Scratch { route: v.get(VT * ROUTE), hist: v.get(ABATCH * 2048 * 4), meta: v.get(ABATCH * 16), cnt: v.get(ABATCH * 1024), red: v.get(VT * 2048), vocab: v.get(VT * LOGITS * 4), token: v.get(256), list: v.get(VT * TOPN * 4), tap: v.get(WINDOW_KEYS * GUESS_LAYERS * H * 4), ..Scratch::default() }
     }
     /// The same scratch with the buffers whose size depends on the number of tokens `c` in a chunk taken from `get`.
@@ -159,7 +159,7 @@ struct Near {
     holes: bool,                       // the last layers have not seen the newest tokens
     told: usize,                       // page-locked: the experts the guesser chose, [layer][token][3]
 }
-impl Near { fn new(m: &Model, chunk: usize) -> Near { let bytes = 2 * TABLE_ROWS * m.rows.row(); Near { bytes, ring: hip::host_alloc(NEAR * VT * bytes, true) as usize, big: hip::host_alloc(chunk * bytes, true) as usize, text: hip::host_alloc(chunk * 4, true) as usize, told: hip::host_alloc(4096, true) as usize, ..Near::default() } } }
+impl Near { fn new(m: &Model, _: &Scratch, _: &Stream, chunk: usize) -> Result<Near, String> { let bytes = 2 * TABLE_ROWS * m.rows.row(); Ok(Near { bytes, ring: hip::host_alloc(NEAR * VT * bytes, true) as usize, big: hip::host_alloc(chunk * bytes, true) as usize, text: hip::host_alloc(chunk * 4, true) as usize, told: hip::host_alloc(4096, true) as usize, ..Near::default() }) } }
 impl Engine {
     fn share_test(&self) -> Result<String, String> { Err("this model has no kernels that read experts from RAM".into()) }
     /// The word of the token at position `i` of the sequence, or of `more` behind it.
@@ -247,7 +247,15 @@ impl Engine {
     fn window(&self, layer: usize) -> Ptr { self.state[0] + (layer * WINDOW) as Ptr }
     fn pairs_of(&self, source: usize) -> Ptr { self.state[0] + (LAYERS * WINDOW + source * PAIRS) as Ptr }
     /// Where a pass leaves what a guesser wants to see of the model.
-    fn for_draft(&self) -> Ptr { self.sc.tap }
+    fn for_draft(&self, _: usize) -> Ptr { self.sc.tap }
+    fn draft_ready(&self) -> bool { self.last_n > 0 }
+    fn draft_rewind(&mut self, _: Option<usize>) {}
+    fn draft_commit_single(&mut self, _: u64) {}
+    fn draft_skip(&mut self, _: u32) {}
+    fn record_draft_taps(&mut self, _: usize, _: usize) {}
+    fn trim_draft_taps(&mut self, _: usize) {}
+    fn set_chat_draft_taps(&mut self, _: usize, _: usize, _: usize) {}
+    fn keep_draft_shown(&mut self, _: usize) {}
     /// One pass serves one chat: several take turns.
     fn shares(&self) -> bool { false }
     /// Gives the last half layer's result to the streams, and leaves the next one's input in sc.xa. `how`: see WideArgs.
