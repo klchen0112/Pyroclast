@@ -12,7 +12,7 @@ pub mod chat;
 #[path = "../qwen4/model.rs"] pub mod model;
 pub mod sizes;
 // formats that have no kernels of this model; iq.rs also reads the i-quants for kq.rs
-use crate::qwen4::{iq, kvq, nv};
+use crate::qwen4::{dmtp, iq, kvq, nv};
 pub mod engine {
     include!("../engine.rs");
     include!("../qwen4/graph.rs");

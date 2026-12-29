@@ -123,7 +123,8 @@ fn kv_kv_block(kv: Kv) -> usize { ATTN * kv_kv_layer(kv) }
 /// Bytes of keys and values of one layer in one block, without the raw indexer keys that staging does not carry.
 fn kv_stage_layer(kv: Kv) -> usize { KV_POS * (kvq::per_position(kv) - 64 - 256) }
 const VT: usize = 6; // most tokens in one decode pass: one real token and the guesses; more would not fit into the registers
-const DRAFTS: usize = 3; // guesses in a row from the draft head
+const DRAFTS: usize = VT - 1; // guesses in a row from DMTP (or up to MTP_DRAFTS for MTP)
+const MTP_DRAFTS: usize = 3;
 const SEEN: usize = 2048; // pairs the draft head attends to; kernels know this number too
 const SHORT: usize = 32768; // the draft head only proposes the most common tokens: the first rows of the output head
 /// Tokens and milliseconds per pass, without and with guesses, until some have been timed; and the longest that one counts.
@@ -205,13 +206,23 @@ struct Near {
     now: Vec<[u32; 3]>,                      // the tokens of the next pass, each with the two before it
     next: Vec<u32>,                          // the tokens after the chunk that comes
     was: Vec<u32>,                           // the tokens the rows on their way are for
+    dmtp: Option<super::dmtp::Runner>,
+    dmtp_slot: super::dmtp::Slot,
+    dmtp_taps: Ptr,
+    dmtp_pending: usize,
+    dmtp_seq: u32,
+    dmtp_shown: Ptr,
 }
 struct Asked { pos: usize, n: usize, job: std::thread::JoinHandle<Arc<Fetch>> }
 impl Near {
-    fn new(m: &Model, chunk: usize) -> Near {
-        let Some(r) = &m.rows else { return Near::default() };
+    fn new(m: &Model, sc: &Scratch, main: &Stream, chunk: usize) -> Result<Near, String> {
+        let dmtp = if m.has_dmtp() { Some(super::dmtp::Runner::new(sc.dmtp_buf, main)?) } else { None };
+        let (dmtp_slot, dmtp_shown) = if m.has_dmtp() {
+            (super::dmtp::Slot::from_ptrs(sc.dmtp_swa, sc.dmtp_k_tbl, sc.dmtp_v_tbl), sc.dmtp_shown)
+        } else { (super::dmtp::Slot::default(), 0) };
+        let Some(r) = &m.rows else { return Ok(Near { dmtp, dmtp_slot, dmtp_shown, ..Near::default() }); };
         let get = |n: usize| hip::host_alloc(n * 16 * r.row(), true) as usize;
-        Near { on: true, ring: get(NEAR * VT), big: [get(chunk), get(chunk)], ..Near::default() }
+        Ok(Near { on: true, ring: get(NEAR * VT), big: [get(chunk), get(chunk)], dmtp, dmtp_slot, dmtp_shown, ..Near::default() })
     }
 }
 impl Engine {
@@ -1941,20 +1952,43 @@ struct Scratch {
     past: Ptr, // every token of the sequence by position, for the n-grams
     place: Ptr, // positions of a chunk's tokens, with pictures
     join: Ptr, dst: Ptr, dkv: Ptr, // draft head: input, its own four streams, keys and values
+    dtaps: Ptr, dtaps_prefill: Ptr, has_dmtp: bool, dmtp_buf: super::dmtp::Buffers,
+    dmtp_swa: [(Ptr, Ptr); super::dmtp::SWA_LAYERS], dmtp_k_tbl: Ptr, dmtp_v_tbl: Ptr, dmtp_shown: Ptr,
 }
 
 /// What each chat has of its own besides its state: the draft head's keys and values, and the list of its tokens for the n-grams.
 #[derive(Default)]
-struct Own { dkv: Ptr, past: Ptr }
-impl Own { fn new(v: &mut Vram) -> Own { Own { dkv: v.get((KV_POS + SEEN) * 1024), past: v.get((1 << 20) * 4 + 4096) } } }
+struct Own { dkv: Ptr, past: Ptr, dmtp: super::dmtp::Slot, dmtp_taps: Ptr, dmtp_pending: usize, dmtp_shown: Ptr }
+impl Own {
+    fn new(v: &mut Vram, m: &Model) -> Own {
+        if m.has_dmtp() {
+            Own {
+                dkv: v.get((KV_POS + SEEN) * 1024), past: v.get((1 << 20) * 4 + 4096),
+                dmtp: super::dmtp::Slot::new(v),
+                dmtp_taps: 0, dmtp_pending: 0, dmtp_shown: v.get(VT * super::dmtp::TAP_STRIDE),
+            }
+        } else {
+            Own { dkv: v.get((KV_POS + SEEN) * 1024), past: v.get((1 << 20) * 4 + 4096), ..Own::default() }
+        }
+    }
+}
 
 impl Scratch {
     /// The buffers whose size is always the same.
-    fn fixed(v: &mut Vram) -> Scratch {
+    fn fixed(v: &mut Vram, m: &Model) -> Scratch {
+        let has_dmtp = m.has_dmtp();
+        let (dtaps, dmtp_buf, dmtp_swa, dmtp_k_tbl, dmtp_v_tbl, dmtp_shown) = if has_dmtp {
+            let (swa, kt, vt) = super::dmtp::Slot::alloc_ptrs(v);
+            let shown = v.get(VT * super::dmtp::TAP_STRIDE);
+            (v.get(VT * super::dmtp::TAP_STRIDE), super::dmtp::Buffers::alloc_vram(v), swa, kt, vt, shown)
+        } else {
+            (0, super::dmtp::Buffers::default(), [(0, 0); super::dmtp::SWA_LAYERS], 0, 0, 0)
+        };
         Scratch {
             route: v.get(2048), sy: v.get(VT * XM * 4), ey: v.get(VT * KX * XM * 4), sg: v.get(256), hist: v.get(ABATCH * 2048 * 4), meta: v.get(ABATCH * 16), cnt: v.get(ABATCH * 1024),
             red: v.get(VT * 2048), vocab: v.get(VT * LOGITS * 4), token: v.get(256), past: v.get((1 << 20) * 4 + 4096), place: v.get((16384 + 8) * 8),
-            join: v.get(VT * 2 * WIDE * 4), dst: v.get(VT * WIDE * 4), dkv: v.get((KV_POS + SEEN) * 1024), ..Scratch::default()
+            join: v.get(VT * 2 * WIDE * 4), dst: v.get(VT * WIDE * 4), dkv: v.get((KV_POS + SEEN) * 1024),
+            dtaps, has_dmtp, dmtp_buf, dmtp_swa, dmtp_k_tbl, dmtp_v_tbl, dmtp_shown, ..Scratch::default()
         }
     }
     /// The same scratch with the buffers whose size depends on the number of tokens `c` in a chunk taken from `get`.
@@ -1964,11 +1998,12 @@ impl Scratch {
         let (dots, apart) = (abatch * AH * KEYS * 4, abatch * KEYS.div_ceil(if one { 32 } else { 64 }) * AH * 256 * 4);
         let part = if one { (VT * KX * H * 4).max((VT + 1) * ctx) } else { (c * KX * H * 4).max(64 << 20) };
         let (partp, interp) = (get(part), get(if one { dots + apart } else { (TASKS.min(c * KX).max(c) * XM * 2).max(dots + apart).max(SUB * PREP * 4).max(SUB / 16 * BLOCK) }));
+        let dtaps_prefill = if !one && self.has_dmtp { get(super::dmtp::prompt_tap_bytes(c)) } else { 0 };
         Scratch {
             st: get(c * WIDE * 4), xn: get(sub * WIDE * f), lo: get(sub * LOW * f), inj: get(c * 16), xa: get(c * H * 4), lat: get(c * H * f), um: get(c * H * f), us: get(c * H * f),
             logits: get(c * EXPERTS * 4), inter: interp, part: partp, proj: get(sub * GDIM * f), conv: get(if one { 0 } else { sub * GCONV * 2 }), o: get(sub.next_multiple_of(16) * AH * 256 * f), emb: get(sub * H * f),
             iq: get(sub * 512 * 4), aq: get(sub * AH * 256 * 4), blocks: get(abatch * BEST * 4), list: get(abatch * KEYS * 4), groups: get(if one { 4096 } else { 1 << 20 }), tasks: get(c * KX * 4 + 4096),
-            score: partp, score_len: part / 4, dots: interp, apart: interp + dots as Ptr, abatch, ..self
+            score: partp, score_len: part / 4, dots: interp, apart: interp + dots as Ptr, abatch, dtaps_prefill, ..self
         }
     }
     fn size(self, c: usize) -> usize { let mut at = 0usize; self.sized(&mut |n| { at += n.next_multiple_of(4096); 0 }, c, 0); at }
@@ -2179,11 +2214,15 @@ impl Engine {
     fn swap_own(&mut self, o: &mut Own) {
         std::mem::swap(&mut self.small.dkv, &mut o.dkv);
         std::mem::swap(&mut self.small.past, &mut o.past);
+        std::mem::swap(&mut self.near.dmtp_slot, &mut o.dmtp);
+        std::mem::swap(&mut self.near.dmtp_taps, &mut o.dmtp_taps);
+        std::mem::swap(&mut self.near.dmtp_pending, &mut o.dmtp_pending);
+        std::mem::swap(&mut self.near.dmtp_shown, &mut o.dmtp_shown);
         (self.sc.dkv, self.sc.past) = (self.small.dkv, self.small.past);
     }
     fn past(&self, o: &Own) -> Ptr { o.past }
     /// Where a pass leaves what the draft head wants to see of the model: the four streams after the last block.
-    fn for_draft(&self) -> Ptr { self.sc.st }
+    fn for_draft(&self, _: usize) -> Ptr { self.sc.st }
     /// Whether one pass can serve several chats, see `Rows` in engine.rs. With a rounded chat memory they take turns.
     fn shares(&self) -> bool { self.sk.is_none() && self.opt.kv == Kv::F16 }
     /// Where the rows of every chat begin, and how many there are, with their first position.
@@ -2228,6 +2267,12 @@ impl Engine {
         for (b, blk) in m.blocks.iter().enumerate() {
             self.hand_over(b);
             self.mix(&blk.amix, sc.xa, n);
+            if let Some(dm) = &self.near.dmtp {
+                if let Some(slot) = super::dmtp::TAPS.iter().position(|&t| t == b) {
+                    let tap_row = if rows.is_none() && n == 1 { step as usize % VT } else { 0 };
+                    dm.tap_decode(&s, sc.xa, sc.dtaps, slot, tap_row, n);
+                }
+            }
             match &blk.mixer {
                 Mixer::Gdn(g) => {
                     self.lin(g, n);
@@ -2290,6 +2335,10 @@ impl Engine {
             } else { self.enter(k.d_enter_moe, 0, n, Some(next), e); }
         }
         self.mix(&m.head_mix, sc.xa, n);
+        if let Some(dm) = &self.near.dmtp {
+            let tap_row = if rows.is_none() && n == 1 { step as usize % VT } else { 0 };
+            dm.tap_decode(&s, sc.xa, sc.dtaps, 4, tap_row, n);
+        }
     }
     /// Of layer `b`: the usual difference and the guessed values.
     fn foreseen(&self, b: usize) -> (Ptr, Ptr) {
@@ -2445,7 +2494,7 @@ impl Engine {
     // ------------------------------------------------------------ draft head
     /// Shows the draft head `n` new pairs: the tokens at `ids` and the model's streams (at `hs`) for the tokens before them.
     /// Leaves its own streams in sc.st. In all of these functions sc is the draft head's scratch, see `drafting`.
-    fn draft_in(&self, d: &Draft, ids: Ptr, hs: Ptr, n: usize, at: usize) {
+    fn draft_in(&self, d: &Mtp, ids: Ptr, hs: Ptr, n: usize, at: usize) {
         let (k, s, sc, tn) = (self.k, self.main, &self.sc, n as u32);
         s.launch(k.m_join, (tn, 1), GH, &Join { table: self.m.embed_dev, ids, h: hs, ne: d.ne, nh: d.nh, y: sc.join, eps: self.m.eps });
         for i in 0..n { self.gemv(&d.join, sc.join + (i * 2 * WIDE * 4) as Ptr, sc.st + (i * WIDE * 4) as Ptr, 4); }
@@ -2454,11 +2503,11 @@ impl Engine {
         self.gemv_to(&d.attn.proj, sc.xa, sc.proj, n, ADIM);
         s.launch(k.m_prep, (NA + 2, tn), 256, &self.draft_attn(d, at, n));
     }
-    fn draft_attn(&self, d: &Draft, at: usize, n: usize) -> AttnA { AttnA { kv: self.sc.dkv + KV_BLOCK as Ptr, ..self.attn_args(&d.attn, at, n, 32) } }
+    fn draft_attn(&self, d: &Mtp, at: usize, n: usize) -> AttnA { AttnA { kv: self.sc.dkv + KV_BLOCK as Ptr, ..self.attn_args(&d.attn, at, n, 32) } }
     /// One guess: takes in `n` pairs, then puts the most likely token after the last one at `out` and into `host`.
     /// Returns where the streams are that led to it. Nothing here touches the model's own state.
     #[allow(clippy::too_many_arguments)]
-    fn draft_step(&self, d: &Draft, ids: Ptr, hs: Ptr, n: usize, at: usize, out: Ptr, host: Ptr, mail: Ptr) -> Ptr {
+    fn draft_step(&self, d: &Mtp, ids: Ptr, hs: Ptr, n: usize, at: usize, out: Ptr, host: Ptr, mail: Ptr) -> Ptr {
         self.draft_in(d, ids, hs, n, at);
         let (k, kt, s, sc, o) = (self.k, self.kt, self.main, &self.sc, n - 1);
         let keys = (at + n).min(SEEN);
@@ -2503,49 +2552,196 @@ impl Engine {
         self.sc = sc;
         r
     }
+    fn draft_ready(&self) -> bool {
+        if self.m.has_dmtp() { self.last_n > 0 && self.near.dmtp_slot.ready(self.tokens.len(), self.near.dmtp_pending) }
+        else { self.last_n > 0 }
+    }
+    fn draft_rewind(&mut self, pos: Option<usize>) {
+        if self.m.has_dmtp() {
+            self.main.sync();
+            match pos { Some(p) => self.near.dmtp_slot.rewind(p), None => self.near.dmtp_slot.reset() }
+            self.near.dmtp_pending = 0;
+        }
+    }
+    fn record_draft_taps(&mut self, row: usize, n: usize) {
+        if self.m.has_dmtp() {
+            self.near.dmtp_taps = self.sc.dtaps + (row * super::dmtp::TAP_STRIDE) as Ptr;
+            self.near.dmtp_pending = n;
+        }
+    }
+    fn trim_draft_taps(&mut self, used: usize) {
+        if self.m.has_dmtp() { self.near.dmtp_pending = used; }
+    }
+    fn set_chat_draft_taps(&mut self, i: usize, r0: usize, used: usize) {
+        if self.m.has_dmtp() {
+            self.chats[i].own.dmtp_taps = self.sc.dtaps + (r0 * super::dmtp::TAP_STRIDE) as Ptr;
+            self.chats[i].own.dmtp_pending = used;
+        }
+    }
+    fn keep_draft_shown(&mut self, i: usize) {
+        if !self.m.has_dmtp() { return; }
+        #[repr(C)] #[derive(Clone, Copy)] struct Cp { dst: Ptr, src: Ptr }
+        let o = &mut self.chats[i].own;
+        if o.dmtp_pending == 0 || o.dmtp_shown == 0 || o.dmtp_taps == o.dmtp_shown { return; }
+        self.main.launch(self.k.d_copy, (groups(o.dmtp_pending * super::dmtp::TAP_STRIDE, 4096), 1), 256, &Cp { dst: o.dmtp_shown, src: o.dmtp_taps });
+        o.dmtp_taps = o.dmtp_shown;
+    }
+    fn draft_commit_single(&mut self, step: u64) {
+        let m = self.m.clone();
+        if let (Some(Draft::Dmtp { dmtp, .. }), Some(dm)) = (m.draft.as_ref(), self.near.dmtp.as_ref()) {
+            let taps = self.small.dtaps + (step as usize % VT * super::dmtp::TAP_STRIDE) as Ptr;
+            dm.catch_up(&self.main, dmtp, &mut self.near.dmtp_slot, taps, 1).expect("dmtp layer-4 KV");
+            self.near.dmtp_pending = 0;
+        }
+    }
+    fn draft_skip(&mut self, input: u32) {
+        if self.m.has_dmtp() && (self.last_n > 0 || self.near.dmtp_pending > 0) { self.draft_catch_up(input); }
+    }
     /// Guesses up to `most` tokens after `input`, going on while the chance that all of them are right is good enough.
     /// Returns where the pass finds [input, guesses], and the guesses with the draft head's own confidence.
     fn draft(&mut self, input: u32, most: usize, _: (f32, [f32; ROWS])) -> (Ptr, Vec<(u32, f32)>) {
         let m = self.m.clone();
-        let d = m.draft.as_ref().unwrap();
-        let c = self.new_pairs(input);
-        let gid = self.sc.token + 64;
-        self.main.launch(self.k.d_token, (1, 1), 1, &TokenA { token: gid, v: input });
-        let (mut out, mut all) = (vec![], 1.0);
-        let mut next = (self.pair_ids(), self.last_h, c, self.pairs);
-        for i in 0..most {
-            let host = unsafe { &*(self.guess_at(i) as *const [AtomicU32; 2]) };
-            host[0].store(u32::MAX, Release);
-            let (ids, hs, n, at) = next;
-            let h = self.drafting(|e| e.draft_step(d, ids, hs, n, at, gid + (i * 4 + 4) as Ptr, p(e.guess_at(i)), p(e.mails) as Ptr + ((MOE * VT + i) * MAIL) as Ptr));
-            next = (gid + (i * 4 + 4) as Ptr, h, 1, at + n);
-            self.flush();
-            spin(|| host[0].load(Acquire) != u32::MAX);
-            let (tok, prob) = (host[0].load(Acquire), f32::from_bits(host[1].load(Acquire)));
-            all *= self.trust[i][bin(prob)];
-            if all < self.opt.bar && i > 0 { break; }
-            out.push((tok, prob));
-            if self.near.on { let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x: &(u32, f32)| x.0)).collect(); self.soon(&more); }
-            if all < self.opt.bar * 1.6 { break; } // the next one would hardly pass
+        match m.draft.as_ref().unwrap() {
+            Draft::Dmtp { mtp, dmtp } => {
+                let c = self.new_pairs(input);
+                let gid = self.sc.token + 64;
+                self.main.launch(self.k.d_token, (1, 1), 1, &TokenA { token: gid, v: input });
+                let host = unsafe { &*(self.guess_at(0) as *const [AtomicU32; 2]) };
+                host[0].store(u32::MAX, Release);
+                let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
+                self.drafting(|e| e.draft_step(mtp, ids, hs, c, at, gid + 4, p(e.guess_at(0)), p(e.mails) as Ptr + (MOE * VT * MAIL) as Ptr));
+                self.pairs += c;
+                if self.near.dmtp_pending > 0 {
+                    let dm = self.near.dmtp.as_ref().unwrap();
+                    dm.catch_up(&self.main, dmtp, &mut self.near.dmtp_slot, self.near.dmtp_taps, self.near.dmtp_pending).expect("dmtp layer-4 KV");
+                    self.near.dmtp_pending = 0;
+                }
+                self.flush();
+                spin(|| host[0].load(Acquire) != u32::MAX);
+                let (t1, prob1) = (host[0].load(Acquire), f32::from_bits(host[1].load(Acquire)));
+                let mut out = vec![(t1, prob1)];
+                let mut all = self.trust[0][bin(prob1)];
+                if self.near.on { self.soon(&[input, t1]); }
+                if most > 1 && all >= self.opt.bar * 1.6 {
+                    let dm = self.near.dmtp.as_ref().unwrap();
+                    let most_tail = (most - 1).min(super::dmtp::MAX_TAIL);
+                    self.near.dmtp_seq = self.near.dmtp_seq.wrapping_add(1).max(1);
+                    let seq = self.near.dmtp_seq;
+                    let (main, ev7, k) = (self.main, self.ev[7], self.k);
+                    let raw = dm.draft_tail(
+                        &main, dmtp, &self.near.dmtp_slot, self.small.xa, input, t1, most_tail, seq,
+                        || main.hand_over(ev7),
+                        |ids_dev, emb_st, dummy_past, b| {
+                            main.launch(k.d_embed, (b as u32, 1), (H / 32) as u32, &Embed { table: m.embed_dev, ids: ids_dev, st: emb_st, past: dummy_past });
+                        },
+                        |pred_h, logits_dst, n| {
+                            self.gemv_to(&m.head, pred_h, logits_dst, n, LOGITS);
+                        },
+                    );
+                    for (i, (tok, prob)) in raw.into_iter().enumerate() {
+                        all *= self.trust[1 + i][bin(prob)];
+                        if all < self.opt.bar { break; }
+                        out.push((tok, prob));
+                        if self.near.on {
+                            let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x| x.0)).collect();
+                            self.soon(&more);
+                        }
+                        if all < self.opt.bar * 1.6 { break; }
+                    }
+                }
+                self.last_n = 0;
+                unsafe {
+                    let h = self.h_ids.add(self.ids_at);
+                    *h = input;
+                    for (i, &(tok, _)) in out.iter().enumerate() { *h.add(1 + i) = tok; }
+                    self.main.copy_h2d(gid, h as *const u8, (1 + out.len()) * 4);
+                }
+                (gid, out)
+            }
+            Draft::Mtp(d) => {
+                let most = most.min(MTP_DRAFTS);
+                let c = self.new_pairs(input);
+                let gid = self.sc.token + 64;
+                self.main.launch(self.k.d_token, (1, 1), 1, &TokenA { token: gid, v: input });
+                let (mut out, mut all) = (vec![], 1.0);
+                let mut next = (self.pair_ids(), self.last_h, c, self.pairs);
+                for i in 0..most {
+                    let host = unsafe { &*(self.guess_at(i) as *const [AtomicU32; 2]) };
+                    host[0].store(u32::MAX, Release);
+                    let (ids, hs, n, at) = next;
+                    let h = self.drafting(|e| e.draft_step(d, ids, hs, n, at, gid + (i * 4 + 4) as Ptr, p(e.guess_at(i)), p(e.mails) as Ptr + ((MOE * VT + i) * MAIL) as Ptr));
+                    next = (gid + (i * 4 + 4) as Ptr, h, 1, at + n);
+                    self.flush();
+                    spin(|| host[0].load(Acquire) != u32::MAX);
+                    let (tok, prob) = (host[0].load(Acquire), f32::from_bits(host[1].load(Acquire)));
+                    all *= self.trust[i][bin(prob)];
+                    if all < self.opt.bar && i > 0 { break; }
+                    out.push((tok, prob));
+                    if self.near.on { let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x: &(u32, f32)| x.0)).collect(); self.soon(&more); }
+                    if all < self.opt.bar * 1.6 { break; } // the next one would hardly pass
+                }
+                self.pairs += c;
+                (gid, out)
+            }
         }
-        self.pairs += c;
-        (gid, out)
     }
     /// Only NemoChonk's draft head keeps words of earlier chats.
     fn forget(&mut self) {}
     /// Before a pass with guesses from the text: the draft head still has to see the pairs of the last pass.
     fn draft_catch_up(&mut self, input: u32) {
-        if self.last_n == 0 { return; }
-        let (m, c) = (self.m.clone(), self.new_pairs(input));
-        let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
-        self.drafting(|e| e.draft_in(m.draft.as_ref().unwrap(), ids, hs, c, at));
-        self.pairs += c;
+        let m = self.m.clone();
+        match m.draft.as_ref() {
+            Some(Draft::Dmtp { mtp, dmtp }) => {
+                if self.last_n > 0 {
+                    let c = self.new_pairs(input);
+                    let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
+                    self.drafting(|e| e.draft_in(mtp, ids, hs, c, at));
+                    self.pairs += c;
+                    self.last_n = 0;
+                }
+                if self.near.dmtp_pending > 0 {
+                    if let Some(dm) = self.near.dmtp.as_ref() {
+                        dm.catch_up(&self.main, dmtp, &mut self.near.dmtp_slot, self.near.dmtp_taps, self.near.dmtp_pending).expect("dmtp layer-4 KV");
+                    }
+                    self.near.dmtp_pending = 0;
+                }
+            }
+            Some(Draft::Mtp(d)) => {
+                if self.last_n == 0 { return; }
+                let c = self.new_pairs(input);
+                let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
+                self.drafting(|e| e.draft_in(d, ids, hs, c, at));
+                self.pairs += c;
+            }
+            None => {}
+        }
     }
     /// After a chunk of the prompt: the draft head sees its last pairs, as far as it looks back. Only their keys and values count.
     fn prompt_pairs(&mut self, ids: &[u32], at: usize, t: usize) {
         let m = self.m.clone();
-        let Some(d) = &m.draft else { return };
-        let (k, s, big) = (self.k, self.main, self.sc);
+        match &m.draft {
+            Some(Draft::Dmtp { mtp, dmtp }) => {
+                let (k, s, big) = (self.k, self.main, self.sc);
+                if let Some(dm) = &self.near.dmtp {
+                    for o in (0..t).step_by(SUB) {
+                        let n = SUB.min(t - o);
+                        self.enter(k.p_enter, o, n, Some(&m.head_mix), EnterA::default());
+                        self.mix_many(&m.head_mix, big.xa, n);
+                        dm.tap_prefill(&s, big.xa, big.dtaps_prefill, 4, 0, o, n);
+                    }
+                    dm.remember_prefill(&s, dmtp, &mut self.near.dmtp_slot, big.dtaps_prefill, self.tokens.len(), t).expect("dmtp layer-4 KV");
+                    self.near.dmtp_pending = 0;
+                }
+                self.prompt_pairs_mtp(mtp, ids, at, t);
+            }
+            Some(Draft::Mtp(d)) => {
+                self.prompt_pairs_mtp(d, ids, at, t);
+            }
+            None => {}
+        }
+    }
+    fn prompt_pairs_mtp(&mut self, d: &Mtp, ids: &[u32], at: usize, t: usize) {
+        let (m, k, s, big) = (self.m.clone(), self.k, self.main, self.sc);
         let st = ids.len().saturating_sub(SEEN).max(at) - at;
         const N: usize = 256;
         // the buffers of the routed experts are free now
@@ -2660,6 +2856,11 @@ impl Engine {
                 self.stamp("enter");
                 let um = half(sc.um, o);
                 self.mix_many(&blk.amix, sc.xa, n);
+                if let Some(dm) = &self.near.dmtp {
+                    if let Some(slot) = super::dmtp::TAPS.iter().position(|&tb| tb == b) {
+                        dm.tap_prefill(&s, sc.xa, sc.dtaps_prefill, slot, 0, o, n);
+                    }
+                }
                 self.stamp("mix");
                 match &blk.mixer {
                     Mixer::Gdn(g) => {
@@ -2818,7 +3019,16 @@ impl Engine {
         }
         t("attention, output", 10, a.out.bytes(), &|| self.gemv(&a.out, sc.o, sc.um, 1));
         t("output head", 1, m.head.bytes(), &|| self.gemv(&m.head, sc.xa, sc.vocab, 1));
-        if let Some(d) = &m.draft { t("draft head, one guess", 0, 0, &|| { self.draft_step(d, p(self.h_ids), sc.xn, 1, 2048, sc.token + 68, p(self.guess_at(0)), p(self.mails) + (MOE * VT * MAIL) as Ptr); }); }
+        match &m.draft {
+            Some(Draft::Mtp(d)) => t("draft head, one guess", 0, 0, &|| { self.draft_step(d, p(self.h_ids), sc.xn, 1, 2048, sc.token + 68, p(self.guess_at(0)), p(self.mails) + (MOE * VT * MAIL) as Ptr); }),
+            Some(Draft::Dmtp { mtp, dmtp }) => {
+                t("draft head (mtp), one guess", 0, 0, &|| { self.draft_step(mtp, p(self.h_ids), sc.xn, 1, 2048, sc.token + 68, p(self.guess_at(0)), p(self.mails) + (MOE * VT * MAIL) as Ptr); });
+                if let Some(dm) = &self.near.dmtp {
+                    t("dmtp, block forward (B=8)", 0, 0, &|| { dm.forward_block(&s, dmtp, &self.near.dmtp_slot, sc.xa, self.near.dmtp_slot.next_pos); });
+                }
+            }
+            None => {}
+        }
         println!("sum {:.2} ms per token", total / 1000.0);
         self.reset();
     }

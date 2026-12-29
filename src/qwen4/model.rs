@@ -97,7 +97,19 @@ pub struct Model {
     pub rows: Option<Rows>,   // the n-gram table, if it stays on the SSD
 }
 /// The draft head ("MTP"): one more attention + MoE block that guesses the next token from the model's four residual streams.
-pub struct Draft { pub ne: Ptr, pub nh: Ptr, pub join: Mat, pub amix: Mix, pub attn: Attn, pub fmix: Mix, pub moe: Moe, pub head_mix: Mix }
+pub struct Mtp { pub ne: Ptr, pub nh: Ptr, pub join: Mat, pub amix: Mix, pub attn: Attn, pub fmix: Mix, pub moe: Moe, pub head_mix: Mix }
+pub enum Draft { Mtp(Mtp), Dmtp { mtp: Mtp, dmtp: Box<super::dmtp::Weights> } }
+#[derive(Clone, Debug)]
+pub enum DraftSource { None, Mtp(std::path::PathBuf), EmbeddedMtp, Dmtp { mtp: Box<DraftSource>, dmtp: super::dmtp::Source } }
+impl DraftSource {
+    pub fn has_experts(&self) -> bool { matches!(self, DraftSource::Mtp(_) | DraftSource::EmbeddedMtp | DraftSource::Dmtp { .. }) }
+    pub fn estimated_bytes(&self) -> (usize, usize) {
+        match self {
+            DraftSource::Dmtp { dmtp, .. } => dmtp.estimated_bytes(),
+            _ => (0, 0),
+        }
+    }
+}
 unsafe impl Send for Model {}
 unsafe impl Sync for Model {}
 impl Model {
@@ -667,8 +679,45 @@ impl Model {
         let t = g.tensor("per_layer_token_embd.weight")?;
         Rows::open(Place { path: g.paths[t.file].clone(), off: t.off, row: t.bytes_of(PLE_W), rows: PLE_ROWS })
     }
+    pub fn discover_draft(g: &Gguf, flag: Option<&str>) -> Result<DraftSource, String> {
+        match flag {
+            Some("off") => Ok(DraftSource::None),
+            Some(p) => {
+                let path = std::path::Path::new(p);
+                if super::dmtp::Source::is_dmtp(path) {
+                    if NEXT { return Err("DMTP is only supported for Qwen4 35B-A3B, not Flash-Next".into()); }
+                    let dmtp = super::dmtp::Source::open(path)?;
+                    let head = format!("blk.{BLOCKS}.nextn.eh_proj.weight");
+                    let within = g.tensors.contains_key(&head);
+                    let mtp = if let Some(f) = gguf::draft_near(&g.dir, |n| n.starts_with("mtp-"), |d| !within && d.tensors.get(&head).is_some_and(|t| t.dims == [2 * H, H])) {
+                        if f.parent() != Some(&g.dir) { eprintln!("  DMTP: using native MTP from {}", f.display()); }
+                        DraftSource::Mtp(f)
+                    } else if within {
+                        DraftSource::EmbeddedMtp
+                    } else {
+                        return Err("DMTP requires the target model's native MTP weights (embedded blk.40 or nearby mtp-*.gguf)".into());
+                    };
+                    return Ok(DraftSource::Dmtp { mtp: Box::new(mtp), dmtp });
+                }
+                Ok(DraftSource::Mtp(path.to_path_buf()))
+            }
+            None => {
+                let head = format!("blk.{BLOCKS}.nextn.eh_proj.weight");
+                let within = g.tensors.contains_key(&head);
+                if let Some(f) = gguf::draft_near(&g.dir, |n| n.starts_with("mtp-"), |d| !within && d.tensors.get(&head).is_some_and(|t| t.dims == [2 * H, H])) {
+                    if f.parent() != Some(&g.dir) { eprintln!("  this model came without a draft model: guessing ahead with {}", f.display()); }
+                    return Ok(DraftSource::Mtp(f));
+                }
+                if within { Ok(DraftSource::EmbeddedMtp) } else { Ok(DraftSource::None) }
+            }
+        }
+    }
+    pub fn has_dmtp(&self) -> bool { matches!(self.draft, Some(Draft::Dmtp { .. })) }
+    pub fn has_mtp(&self) -> bool { matches!(self.draft, Some(Draft::Mtp(_) | Draft::Dmtp { .. })) }
+    pub fn mtp_heat_steps(&self, drafted: usize) -> usize { if self.has_dmtp() { drafted.min(1) } else if self.has_mtp() { drafted } else { 0 } }
+    pub fn default_guess(&self) -> usize { if self.has_dmtp() { super::dmtp::MAX_DRAFTS } else { 3 } }
     /// `rows`: the n-gram table, if it is to stay on the SSD.
-    pub fn load(g: &Gguf, draft: Option<&Gguf>, threads: usize, rows: Option<Rows>) -> Result<Model, String> {
+    pub fn load(g: &Gguf, draft: &DraftSource, threads: usize, rows: Option<Rows>) -> Result<Model, String> {
         match g.meta.get("general.architecture") {
             Some(gguf::Value::Str(s)) if s == b"qwen4exp" => {}
             a => return Err(format!("not a Qwen4 file: {a:?}")),
@@ -697,7 +746,39 @@ impl Model {
         let fix = |m: &mut Mat| if m.half() { m.scale = scales[m.scale as usize]; };
         let mut vram = l.v.total;
         let mut kinds = std::mem::take(&mut l.kinds);
-        let draft = match draft { None => None, Some(g) => { let (d, n, jobs) = Draft::load(g, threads, (four, nv, iq), sort, &mut kinds)?; vram += n; later[1] = jobs; Some(d) } };
+        let mut extra_host = 0usize;
+        let draft = match draft {
+            DraftSource::None => None,
+            DraftSource::Mtp(p) => {
+                let dg = Gguf::open_draft(p)?;
+                let (d, vn, jobs) = Mtp::load(&dg, threads, (four, nv, iq), sort, &mut kinds)?;
+                vram += vn;
+                later[1] = jobs;
+                Some(Draft::Mtp(d))
+            }
+            DraftSource::EmbeddedMtp => {
+                let (d, vn, jobs) = Mtp::load(g, threads, (four, nv, iq), sort, &mut kinds)?;
+                vram += vn;
+                later[1] = jobs;
+                Some(Draft::Mtp(d))
+            }
+            DraftSource::Dmtp { mtp, dmtp } => {
+                if NEXT { return Err("DMTP is only supported for Qwen4 35B-A3B, not Flash-Next".into()); }
+                let (d, vn, jobs) = match mtp.as_ref() {
+                    DraftSource::Mtp(p) => {
+                        let dg = Gguf::open_draft(p)?;
+                        Mtp::load(&dg, threads, (four, nv, iq), sort, &mut kinds)?
+                    }
+                    DraftSource::EmbeddedMtp => Mtp::load(g, threads, (four, nv, iq), sort, &mut kinds)?,
+                    _ => unreachable!(),
+                };
+                let w = dmtp.load(threads, l.s)?;
+                vram += vn + w.vram;
+                extra_host += w.host;
+                later[1] = jobs;
+                Some(Draft::Dmtp { mtp: d, dmtp: Box::new(w) })
+            }
+        };
         for b in &mut blocks {
             for m in [&mut b.amix.down, &mut b.amix.up, &mut b.fmix.down, &mut b.fmix.up, &mut b.moe.router, &mut b.moe.s1, &mut b.moe.s2] { fix(m); }
             match &mut b.mixer { Mixer::Gdn(g) => { fix(&mut g.proj); fix(&mut g.ba); g.rest.iter_mut().for_each(fix); fix(&mut g.out); } Mixer::Attn(a) => { fix(&mut a.proj); fix(&mut a.idx); a.rest.iter_mut().for_each(fix); fix(&mut a.out); } }
@@ -710,7 +791,7 @@ impl Model {
         let apart: usize = if mixed { kinds.iter().map(|&k| EXPERTS * kq::apart(k as usize)).sum() } else { 0 };
         let classes = if all { Sizes::of(&kinds.iter().map(|&k| any::used(k as usize)).collect::<Vec<_>>()) } else if NEXT { Sizes::of(&kinds.iter().map(|&k| kq::used(k as usize)).collect::<Vec<_>>()) } else { (vec![0; BLOCKS + 1], Sizes::one(slot(four, sort, nv, iq))) };
         let eps = match g.meta.get("qwen4exp.attention.layer_norm_rms_epsilon") { Some(gguf::Value::Float(f)) => *f as f32, _ => 1e-6 };
-        Ok(Model { blocks, ple, head_mix, head, rot, store: Store::none(), classes, names: vec![], source: None, later, host: n + table + apart, four, s: l.s, sort, nv, iq, kinds, embed_dev, eps, ctx: (g.int("qwen4exp.context_length").unwrap_or(1 << 20) as usize).min(1 << 20), vram, draft, rows })
+        Ok(Model { blocks, ple, head_mix, head, rot, store: Store::none(), classes, names: vec![], source: None, later, host: n + table + apart + extra_host, four, s: l.s, sort, nv, iq, kinds, embed_dev, eps, ctx: (g.int("qwen4exp.context_length").unwrap_or(1 << 20) as usize).min(1 << 20), vram, draft, rows })
     }
     /// Where everything goes that is not an expert or a table, and what has to be read for it. Fails if the kernels of `l` cannot take
     /// what the file has.
@@ -820,7 +901,7 @@ impl Model {
         }
         // what lies apart goes to VRAM, behind the shared expert's second matrix
         let s = self.s;
-        let moes = self.blocks.iter().map(|b| &b.moe).chain(self.draft.iter().map(|d| &d.moe));
+        let moes = self.blocks.iter().map(|b| &b.moe).chain(self.draft.iter().map(|d| match d { Draft::Mtp(m) | Draft::Dmtp { mtp: m, .. } => &m.moe }));
         for (q, &(p, each)) in moes.zip(&self.store.apart) { if each > 0 { s.copy_h2d(q.s2.w + (H * M / 32 * 34) as Ptr, p, each * EXPERTS); s.sync(); } }
         Ok(())
     }
@@ -830,17 +911,17 @@ impl Model {
         run(g, &j, buf, std::ptr::null_mut(), s, &self.store, [0; 3], &Mutex::new(vec![]), (self.four, self.nv, self.iq), &self.kinds)
     }
     /// How many experts there are, the draft head's included.
-    pub fn all(&self) -> usize { (MOE + self.draft.is_some() as usize) * EXPERTS }
+    pub fn all(&self) -> usize { (MOE + self.has_mtp() as usize) * EXPERTS }
 }
 /// What `Model::plan` found a place for.
 struct Plan { blocks: Vec<Block>, ple: Ple, head_mix: Mix, head: Mat, rot: Ptr }
-impl Draft {
-    fn load(g: &Gguf, threads: usize, (four, nv, iq): (bool, bool, bool), sort: Sort, kinds: &mut Vec<u16>) -> Result<(Draft, usize, Vec<Job>), String> {
+impl Mtp {
+    fn load(g: &Gguf, threads: usize, (four, nv, iq): (bool, bool, bool), sort: Sort, kinds: &mut Vec<u16>) -> Result<(Mtp, usize, Vec<Job>), String> {
         let b = BLOCKS;
         let n = |s: &str| format!("blk.{b}.{s}.weight");
         let mut l = Loader::new(g, false, (four, nv, iq), sort, false);
         l.kinds = std::mem::take(kinds);
-        let mut d = Draft {
+        let mut d = Mtp {
             ne: l.floats(&n("nextn.enorm"), H)?, nh: l.floats(&n("nextn.hnorm"), WIDE)?, join: l.stack(&[(n("nextn.eh_proj"), H)], 2 * H)?,
             amix: l.mix(&n("hc_attn_norm"), &n("hc_attn_down_inject"), &n("hc_attn_up"), true)?,
             // it looks back on a window of fixed length, so its indexer stays unused
