@@ -97,7 +97,19 @@ pub struct Model {
     pub rows: Option<Rows>,   // the n-gram table, if it stays on the SSD
 }
 /// The draft head ("MTP"): one more attention + MoE block that guesses the next token from the model's four residual streams.
-pub struct Draft { pub ne: Ptr, pub nh: Ptr, pub join: Mat, pub amix: Mix, pub attn: Attn, pub fmix: Mix, pub moe: Moe, pub head_mix: Mix }
+pub struct Mtp { pub ne: Ptr, pub nh: Ptr, pub join: Mat, pub amix: Mix, pub attn: Attn, pub fmix: Mix, pub moe: Moe, pub head_mix: Mix }
+pub enum Draft { Mtp(Mtp), DSpine2(Box<super::dspine2::Weights>) }
+#[derive(Clone, Debug)]
+pub enum DraftSource { None, Mtp(std::path::PathBuf), EmbeddedMtp, DSpine2(super::dspine2::Source) }
+impl DraftSource {
+    pub fn has_experts(&self) -> bool { matches!(self, DraftSource::Mtp(_) | DraftSource::EmbeddedMtp) }
+    pub fn estimated_bytes(&self) -> (usize, usize) {
+        match self {
+            DraftSource::DSpine2(s) => s.estimated_bytes(),
+            _ => (0, 0),
+        }
+    }
+}
 unsafe impl Send for Model {}
 unsafe impl Sync for Model {}
 impl Model {
@@ -667,8 +679,40 @@ impl Model {
         let t = g.tensor("per_layer_token_embd.weight")?;
         Rows::open(Place { path: g.paths[t.file].clone(), off: t.off, row: t.bytes_of(PLE_W), rows: PLE_ROWS })
     }
+    pub fn discover_draft(g: &Gguf, flag: Option<&str>) -> Result<DraftSource, String> {
+        match flag {
+            Some("off") => Ok(DraftSource::None),
+            Some(p) => {
+                let path = std::path::Path::new(p);
+                if super::dspine2::Source::is_dspine2(path) {
+                    if NEXT { return Err("DSpine2 is only supported for Qwen4 35B-A3B, not Flash-Next".into()); }
+                    return Ok(DraftSource::DSpine2(super::dspine2::Source::open(path)?));
+                }
+                Ok(DraftSource::Mtp(path.to_path_buf()))
+            }
+            None => {
+                if !NEXT {
+                    if let Some(src) = super::dspine2::Source::find_near(&g.dir) {
+                        eprintln!("  guessing ahead with DSpine2 from {}", src.dir.display());
+                        return Ok(DraftSource::DSpine2(src));
+                    }
+                }
+                let head = format!("blk.{BLOCKS}.nextn.eh_proj.weight");
+                let within = g.tensors.contains_key(&head);
+                if let Some(f) = gguf::draft_near(&g.dir, |n| n.starts_with("mtp-"), |d| !within && d.tensors.get(&head).is_some_and(|t| t.dims == [2 * H, H])) {
+                    if f.parent() != Some(&g.dir) { eprintln!("  this model came without a draft model: guessing ahead with {}", f.display()); }
+                    return Ok(DraftSource::Mtp(f));
+                }
+                if within { Ok(DraftSource::EmbeddedMtp) } else { Ok(DraftSource::None) }
+            }
+        }
+    }
+    pub fn has_dspine2(&self) -> bool { matches!(self.draft, Some(Draft::DSpine2(_))) }
+    pub fn has_mtp(&self) -> bool { matches!(self.draft, Some(Draft::Mtp(_))) }
+    pub fn mtp_heat_steps(&self, drafted: usize) -> usize { if self.has_mtp() { drafted } else { 0 } }
+    pub fn default_guess(&self) -> usize { if self.has_dspine2() { super::dspine2::MAX_DRAFTS } else { 3 } }
     /// `rows`: the n-gram table, if it is to stay on the SSD.
-    pub fn load(g: &Gguf, draft: Option<&Gguf>, threads: usize, rows: Option<Rows>) -> Result<Model, String> {
+    pub fn load(g: &Gguf, draft: &DraftSource, threads: usize, rows: Option<Rows>) -> Result<Model, String> {
         match g.meta.get("general.architecture") {
             Some(gguf::Value::Str(s)) if s == b"qwen4exp" => {}
             a => return Err(format!("not a Qwen4 file: {a:?}")),
@@ -697,7 +741,28 @@ impl Model {
         let fix = |m: &mut Mat| if m.half() { m.scale = scales[m.scale as usize]; };
         let mut vram = l.v.total;
         let mut kinds = std::mem::take(&mut l.kinds);
-        let draft = match draft { None => None, Some(g) => { let (d, n, jobs) = Draft::load(g, threads, (four, nv, iq), sort, &mut kinds)?; vram += n; later[1] = jobs; Some(d) } };
+        let draft = match draft {
+            DraftSource::None => None,
+            DraftSource::Mtp(p) => {
+                let dg = Gguf::open_draft(p)?;
+                let (d, vn, jobs) = Mtp::load(&dg, threads, (four, nv, iq), sort, &mut kinds)?;
+                vram += vn;
+                later[1] = jobs;
+                Some(Draft::Mtp(d))
+            }
+            DraftSource::EmbeddedMtp => {
+                let (d, vn, jobs) = Mtp::load(g, threads, (four, nv, iq), sort, &mut kinds)?;
+                vram += vn;
+                later[1] = jobs;
+                Some(Draft::Mtp(d))
+            }
+            DraftSource::DSpine2(src) => {
+                if NEXT { return Err("DSpine2 is only supported for Qwen4 35B-A3B, not Flash-Next".into()); }
+                let w = src.load(g, threads, l.s)?;
+                vram += w.vram;
+                Some(Draft::DSpine2(Box::new(w)))
+            }
+        };
         for b in &mut blocks {
             for m in [&mut b.amix.down, &mut b.amix.up, &mut b.fmix.down, &mut b.fmix.up, &mut b.moe.router, &mut b.moe.s1, &mut b.moe.s2] { fix(m); }
             match &mut b.mixer { Mixer::Gdn(g) => { fix(&mut g.proj); fix(&mut g.ba); g.rest.iter_mut().for_each(fix); fix(&mut g.out); } Mixer::Attn(a) => { fix(&mut a.proj); fix(&mut a.idx); a.rest.iter_mut().for_each(fix); fix(&mut a.out); } }
@@ -820,7 +885,7 @@ impl Model {
         }
         // what lies apart goes to VRAM, behind the shared expert's second matrix
         let s = self.s;
-        let moes = self.blocks.iter().map(|b| &b.moe).chain(self.draft.iter().map(|d| &d.moe));
+        let moes = self.blocks.iter().map(|b| &b.moe).chain(self.draft.iter().filter_map(|d| match d { Draft::Mtp(m) => Some(&m.moe), Draft::DSpine2(_) => None }));
         for (q, &(p, each)) in moes.zip(&self.store.apart) { if each > 0 { s.copy_h2d(q.s2.w + (H * M / 32 * 34) as Ptr, p, each * EXPERTS); s.sync(); } }
         Ok(())
     }
@@ -830,17 +895,17 @@ impl Model {
         run(g, &j, buf, std::ptr::null_mut(), s, &self.store, [0; 3], &Mutex::new(vec![]), (self.four, self.nv, self.iq), &self.kinds)
     }
     /// How many experts there are, the draft head's included.
-    pub fn all(&self) -> usize { (MOE + self.draft.is_some() as usize) * EXPERTS }
+    pub fn all(&self) -> usize { (MOE + self.has_mtp() as usize) * EXPERTS }
 }
 /// What `Model::plan` found a place for.
 struct Plan { blocks: Vec<Block>, ple: Ple, head_mix: Mix, head: Mat, rot: Ptr }
-impl Draft {
-    fn load(g: &Gguf, threads: usize, (four, nv, iq): (bool, bool, bool), sort: Sort, kinds: &mut Vec<u16>) -> Result<(Draft, usize, Vec<Job>), String> {
+impl Mtp {
+    fn load(g: &Gguf, threads: usize, (four, nv, iq): (bool, bool, bool), sort: Sort, kinds: &mut Vec<u16>) -> Result<(Mtp, usize, Vec<Job>), String> {
         let b = BLOCKS;
         let n = |s: &str| format!("blk.{b}.{s}.weight");
         let mut l = Loader::new(g, false, (four, nv, iq), sort, false);
         l.kinds = std::mem::take(kinds);
-        let mut d = Draft {
+        let mut d = Mtp {
             ne: l.floats(&n("nextn.enorm"), H)?, nh: l.floats(&n("nextn.hnorm"), WIDE)?, join: l.stack(&[(n("nextn.eh_proj"), H)], 2 * H)?,
             amix: l.mix(&n("hc_attn_norm"), &n("hc_attn_down_inject"), &n("hc_attn_up"), true)?,
             // it looks back on a window of fixed length, so its indexer stays unused

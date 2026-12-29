@@ -123,7 +123,8 @@ fn kv_kv_block(kv: Kv) -> usize { ATTN * kv_kv_layer(kv) }
 /// Bytes of keys and values of one layer in one block, without the raw indexer keys that staging does not carry.
 fn kv_stage_layer(kv: Kv) -> usize { KV_POS * (kvq::per_position(kv) - 64 - 256) }
 const VT: usize = 6; // most tokens in one decode pass: one real token and the guesses; more would not fit into the registers
-const DRAFTS: usize = 3; // guesses in a row from the draft head
+const DRAFTS: usize = VT - 1; // guesses in a row from DSpine2 (or up to MTP_DRAFTS for MTP)
+const MTP_DRAFTS: usize = 3;
 const SEEN: usize = 2048; // pairs the draft head attends to; kernels know this number too
 const SHORT: usize = 32768; // the draft head only proposes the most common tokens: the first rows of the output head
 /// Tokens and milliseconds per pass, without and with guesses, until some have been timed; and the longest that one counts.
@@ -205,13 +206,19 @@ struct Near {
     now: Vec<[u32; 3]>,                      // the tokens of the next pass, each with the two before it
     next: Vec<u32>,                          // the tokens after the chunk that comes
     was: Vec<u32>,                           // the tokens the rows on their way are for
+    dspine2: Option<super::dspine2::Runner>,
+    dspine2_slot: super::dspine2::Slot,
+    dspine2_pending: (usize, usize), // (base_row, n)
+    dspine2_seq: u32,
 }
 struct Asked { pos: usize, n: usize, job: std::thread::JoinHandle<Arc<Fetch>> }
 impl Near {
-    fn new(m: &Model, chunk: usize) -> Near {
-        let Some(r) = &m.rows else { return Near::default() };
+    fn new(m: &Model, sc: &Scratch, main: &Stream, chunk: usize) -> Result<Near, String> {
+        let dspine2 = if m.has_dspine2() { Some(super::dspine2::Runner::new(sc.dspine2_buf, main)?) } else { None };
+        let dspine2_slot = sc.dspine2_slot;
+        let Some(r) = &m.rows else { return Ok(Near { dspine2, dspine2_slot, ..Near::default() }); };
         let get = |n: usize| hip::host_alloc(n * 16 * r.row(), true) as usize;
-        Near { on: true, ring: get(NEAR * VT), big: [get(chunk), get(chunk)], ..Near::default() }
+        Ok(Near { on: true, ring: get(NEAR * VT), big: [get(chunk), get(chunk)], dspine2, dspine2_slot, ..Near::default() })
     }
 }
 impl Engine {
@@ -1941,20 +1948,35 @@ struct Scratch {
     past: Ptr, // every token of the sequence by position, for the n-grams
     place: Ptr, // positions of a chunk's tokens, with pictures
     join: Ptr, dst: Ptr, dkv: Ptr, // draft head: input, its own four streams, keys and values
+    dspine2_buf: super::dspine2::Buffers, dspine2_slot: super::dspine2::Slot,
 }
 
 /// What each chat has of its own besides its state: the draft head's keys and values, and the list of its tokens for the n-grams.
 #[derive(Default)]
-struct Own { dkv: Ptr, past: Ptr }
-impl Own { fn new(v: &mut Vram) -> Own { Own { dkv: v.get((KV_POS + SEEN) * 1024), past: v.get((1 << 20) * 4 + 4096) } } }
+struct Own { dkv: Ptr, past: Ptr, dspine2: super::dspine2::Slot, dspine2_pending: (usize, usize) }
+impl Own {
+    fn new(v: &mut Vram, m: &Model) -> Own {
+        if m.has_dspine2() {
+            Own { dkv: 0, past: v.get((1 << 20) * 4 + 4096), dspine2: super::dspine2::Slot::new(v), ..Own::default() }
+        } else {
+            Own { dkv: v.get((KV_POS + SEEN) * 1024), past: v.get((1 << 20) * 4 + 4096), ..Own::default() }
+        }
+    }
+}
 
 impl Scratch {
     /// The buffers whose size is always the same.
-    fn fixed(v: &mut Vram) -> Scratch {
+    fn fixed(v: &mut Vram, m: &Model) -> Scratch {
+        let has_dspine2 = m.has_dspine2();
+        let (join, dst, dkv, dspine2_buf, dspine2_slot) = if has_dspine2 {
+            (0, 0, 0, super::dspine2::Buffers::alloc_vram(v, m.ctx), super::dspine2::Slot::new(v))
+        } else {
+            (v.get(VT * 2 * WIDE * 4), v.get(VT * WIDE * 4), v.get((KV_POS + SEEN) * 1024), super::dspine2::Buffers::default(), super::dspine2::Slot::default())
+        };
         Scratch {
             route: v.get(2048), sy: v.get(VT * XM * 4), ey: v.get(VT * KX * XM * 4), sg: v.get(256), hist: v.get(ABATCH * 2048 * 4), meta: v.get(ABATCH * 16), cnt: v.get(ABATCH * 1024),
             red: v.get(VT * 2048), vocab: v.get(VT * LOGITS * 4), token: v.get(256), past: v.get((1 << 20) * 4 + 4096), place: v.get((16384 + 8) * 8),
-            join: v.get(VT * 2 * WIDE * 4), dst: v.get(VT * WIDE * 4), dkv: v.get((KV_POS + SEEN) * 1024), ..Scratch::default()
+            join, dst, dkv, dspine2_buf, dspine2_slot, ..Scratch::default()
         }
     }
     /// The same scratch with the buffers whose size depends on the number of tokens `c` in a chunk taken from `get`.
@@ -2179,11 +2201,13 @@ impl Engine {
     fn swap_own(&mut self, o: &mut Own) {
         std::mem::swap(&mut self.small.dkv, &mut o.dkv);
         std::mem::swap(&mut self.small.past, &mut o.past);
+        std::mem::swap(&mut self.near.dspine2_slot, &mut o.dspine2);
+        std::mem::swap(&mut self.near.dspine2_pending, &mut o.dspine2_pending);
         (self.sc.dkv, self.sc.past) = (self.small.dkv, self.small.past);
     }
     fn past(&self, o: &Own) -> Ptr { o.past }
     /// Where a pass leaves what the draft head wants to see of the model: the four streams after the last block.
-    fn for_draft(&self) -> Ptr { self.sc.st }
+    fn for_draft(&self, _: usize) -> Ptr { self.sc.st }
     /// Whether one pass can serve several chats, see `Rows` in engine.rs. With a rounded chat memory they take turns.
     fn shares(&self) -> bool { self.sk.is_none() && self.opt.kv == Kv::F16 }
     /// Where the rows of every chat begin, and how many there are, with their first position.
@@ -2228,6 +2252,15 @@ impl Engine {
         for (b, blk) in m.blocks.iter().enumerate() {
             self.hand_over(b);
             self.mix(&blk.amix, sc.xa, n);
+            if let Some(ds) = &self.near.dspine2 {
+                let tap_row = if rows.is_none() && n == 1 { step as usize % VT } else { 0 };
+                if let Some(slot_i) = super::dspine2::TAPS.iter().position(|&t| t == b) {
+                    ds.tap_decode_aux(&s, sc.xa, slot_i, tap_row, n);
+                }
+                if let Some(bnd_i) = super::dspine2::GDN_TAPS.iter().position(|&t| t == b) {
+                    ds.tap_decode_bnd(&s, sc.xa, bnd_i, tap_row, n);
+                }
+            }
             match &blk.mixer {
                 Mixer::Gdn(g) => {
                     self.lin(g, n);
@@ -2238,7 +2271,12 @@ impl Engine {
                 }
                 Mixer::Attn(a) => {
                     self.heads(a, n);
-                    if let Some(r) = rows { self.attend(r, a); } else {
+                    if let Some(r) = rows {
+                        self.attend(r, a);
+                        if let Some(ds) = &self.near.dspine2 {
+                            if a.layer >= 5 { ds.tap_decode_iq(&s, sc.iq, a.layer - 5, 0, r.n); }
+                        }
+                    } else {
                     let mut t = self.attn_args(a, pos, n, 32);
                     let lk = self.look();
                     if let Some(sl) = self.sk.map(|sk| sk.look(self.opt.kv)) {
@@ -2246,6 +2284,12 @@ impl Engine {
                         self.look_up(&mut t, k.d_attn_sum, SCORED, |t, g| s.launch(sl.d_score[i], (g, 1), 32, &self.spill_args(*t)));
                     } else {
                         s.launch(lk.d_prep, (N_PREP, tn), 256, &t);
+                        if let Some(ds) = &self.near.dspine2 {
+                            if a.layer >= 5 {
+                                let row = if n == 1 { step as usize % VT } else { 0 };
+                                ds.tap_decode_iq(&s, sc.iq, a.layer - 5, row, n);
+                            }
+                        }
                         self.look_up(&mut t, k.d_attn_sum, SCORED, |t, g| s.launch(lk.d_score[i], (g, 1), 32, t));
                     }
                     }
@@ -2290,6 +2334,10 @@ impl Engine {
             } else { self.enter(k.d_enter_moe, 0, n, Some(next), e); }
         }
         self.mix(&m.head_mix, sc.xa, n);
+        if let Some(ds) = &self.near.dspine2 {
+            let tap_row = if rows.is_none() && n == 1 { step as usize % VT } else { 0 };
+            ds.tap_decode_h(&s, sc.xa, tap_row, n);
+        }
     }
     /// Of layer `b`: the usual difference and the guessed values.
     fn foreseen(&self, b: usize) -> (Ptr, Ptr) {
@@ -2445,7 +2493,7 @@ impl Engine {
     // ------------------------------------------------------------ draft head
     /// Shows the draft head `n` new pairs: the tokens at `ids` and the model's streams (at `hs`) for the tokens before them.
     /// Leaves its own streams in sc.st. In all of these functions sc is the draft head's scratch, see `drafting`.
-    fn draft_in(&self, d: &Draft, ids: Ptr, hs: Ptr, n: usize, at: usize) {
+    fn draft_in(&self, d: &Mtp, ids: Ptr, hs: Ptr, n: usize, at: usize) {
         let (k, s, sc, tn) = (self.k, self.main, &self.sc, n as u32);
         s.launch(k.m_join, (tn, 1), GH, &Join { table: self.m.embed_dev, ids, h: hs, ne: d.ne, nh: d.nh, y: sc.join, eps: self.m.eps });
         for i in 0..n { self.gemv(&d.join, sc.join + (i * 2 * WIDE * 4) as Ptr, sc.st + (i * WIDE * 4) as Ptr, 4); }
@@ -2454,11 +2502,11 @@ impl Engine {
         self.gemv_to(&d.attn.proj, sc.xa, sc.proj, n, ADIM);
         s.launch(k.m_prep, (NA + 2, tn), 256, &self.draft_attn(d, at, n));
     }
-    fn draft_attn(&self, d: &Draft, at: usize, n: usize) -> AttnA { AttnA { kv: self.sc.dkv + KV_BLOCK as Ptr, ..self.attn_args(&d.attn, at, n, 32) } }
+    fn draft_attn(&self, d: &Mtp, at: usize, n: usize) -> AttnA { AttnA { kv: self.sc.dkv + KV_BLOCK as Ptr, ..self.attn_args(&d.attn, at, n, 32) } }
     /// One guess: takes in `n` pairs, then puts the most likely token after the last one at `out` and into `host`.
     /// Returns where the streams are that led to it. Nothing here touches the model's own state.
     #[allow(clippy::too_many_arguments)]
-    fn draft_step(&self, d: &Draft, ids: Ptr, hs: Ptr, n: usize, at: usize, out: Ptr, host: Ptr, mail: Ptr) -> Ptr {
+    fn draft_step(&self, d: &Mtp, ids: Ptr, hs: Ptr, n: usize, at: usize, out: Ptr, host: Ptr, mail: Ptr) -> Ptr {
         self.draft_in(d, ids, hs, n, at);
         let (k, kt, s, sc, o) = (self.k, self.kt, self.main, &self.sc, n - 1);
         let keys = (at + n).min(SEEN);
@@ -2503,49 +2551,186 @@ impl Engine {
         self.sc = sc;
         r
     }
+    fn draft_ready(&self) -> bool {
+        if self.m.has_dspine2() { !self.tokens.is_empty() && (self.near.dspine2_slot.ready || self.near.dspine2_pending.1 > 0) }
+        else { self.last_n > 0 }
+    }
+    fn draft_rewind(&mut self, pos: Option<usize>) {
+        if self.m.has_dspine2() {
+            self.main.sync();
+            match pos { Some(p) => self.near.dspine2_slot.rewind(p), None => self.near.dspine2_slot.reset() }
+            self.near.dspine2_pending = (0, 0);
+        }
+    }
+    fn record_draft_taps(&mut self, row: usize, n: usize) {
+        if self.m.has_dspine2() {
+            self.near.dspine2_pending = (row, n);
+        }
+    }
+    fn trim_draft_taps(&mut self, used: usize) {
+        if self.m.has_dspine2() { self.near.dspine2_pending.1 = used; }
+    }
+    fn set_chat_draft_taps(&mut self, i: usize, r0: usize, used: usize) {
+        if self.m.has_dspine2() && used > 0 {
+            if let Some(ds) = &self.near.dspine2 {
+                let pos = self.chats[i].tokens.len();
+                ds.commit_decode(&self.main, &mut self.chats[i].own.dspine2, r0, used, pos);
+            }
+            self.chats[i].own.dspine2_pending = (0, 0);
+        }
+    }
+    fn keep_draft_shown(&mut self, i: usize) {
+        if !self.m.has_dspine2() { return; }
+        let (base, used) = self.chats[i].own.dspine2_pending;
+        if used > 0 {
+            if let Some(ds) = &self.near.dspine2 {
+                let pos = self.chats[i].tokens.len();
+                ds.commit_decode(&self.main, &mut self.chats[i].own.dspine2, base, used, pos);
+            }
+            self.chats[i].own.dspine2_pending = (0, 0);
+        }
+    }
+    fn draft_commit_single(&mut self, step: u64) {
+        let m = self.m.clone();
+        if let (Some(Draft::DSpine2(_)), Some(ds)) = (m.draft.as_ref(), self.near.dspine2.as_ref()) {
+            ds.commit_decode(&self.main, &mut self.near.dspine2_slot, step as usize % VT, 1, self.tokens.len());
+            self.near.dspine2_pending = (0, 0);
+            self.last_n = 0;
+        }
+    }
+    fn draft_skip(&mut self, input: u32) {
+        if self.m.has_dspine2() && self.near.dspine2_pending.1 > 0 { self.draft_catch_up(input); }
+    }
     /// Guesses up to `most` tokens after `input`, going on while the chance that all of them are right is good enough.
     /// Returns where the pass finds [input, guesses], and the guesses with the draft head's own confidence.
     fn draft(&mut self, input: u32, most: usize, _: (f32, [f32; ROWS])) -> (Ptr, Vec<(u32, f32)>) {
         let m = self.m.clone();
-        let d = m.draft.as_ref().unwrap();
-        let c = self.new_pairs(input);
-        let gid = self.sc.token + 64;
-        self.main.launch(self.k.d_token, (1, 1), 1, &TokenA { token: gid, v: input });
-        let (mut out, mut all) = (vec![], 1.0);
-        let mut next = (self.pair_ids(), self.last_h, c, self.pairs);
-        for i in 0..most {
-            let host = unsafe { &*(self.guess_at(i) as *const [AtomicU32; 2]) };
-            host[0].store(u32::MAX, Release);
-            let (ids, hs, n, at) = next;
-            let h = self.drafting(|e| e.draft_step(d, ids, hs, n, at, gid + (i * 4 + 4) as Ptr, p(e.guess_at(i)), p(e.mails) as Ptr + ((MOE * VT + i) * MAIL) as Ptr));
-            next = (gid + (i * 4 + 4) as Ptr, h, 1, at + n);
-            self.flush();
-            spin(|| host[0].load(Acquire) != u32::MAX);
-            let (tok, prob) = (host[0].load(Acquire), f32::from_bits(host[1].load(Acquire)));
-            all *= self.trust[i][bin(prob)];
-            if all < self.opt.bar && i > 0 { break; }
-            out.push((tok, prob));
-            if self.near.on { let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x: &(u32, f32)| x.0)).collect(); self.soon(&more); }
-            if all < self.opt.bar * 1.6 { break; } // the next one would hardly pass
+        match m.draft.as_ref().unwrap() {
+            Draft::DSpine2(w) => {
+                if self.sk.is_some() { panic!("DSpine2 is not supported with --kv-spill yet"); }
+                let ds = self.near.dspine2.as_ref().unwrap();
+                if self.near.dspine2_pending.1 > 0 {
+                    let (base, used) = self.near.dspine2_pending;
+                    ds.commit_decode(&self.main, &mut self.near.dspine2_slot, base, used, self.tokens.len());
+                    self.near.dspine2_pending = (0, 0);
+                }
+                let most = most.min(super::dspine2::MAX_DRAFTS);
+                self.near.dspine2_seq = self.near.dspine2_seq.wrapping_add(1).max(1);
+                let seq = self.near.dspine2_seq;
+                let ssm_base = self.state[self.ring] + super::dspine2::SSM_BASE_OFF as Ptr;
+                let (main, ev7, k) = (self.main, self.ev[7], self.k);
+                let head_desc = super::dspine2::HeadDesc { w: m.head.w, s: m.head.s, n: m.head.n, scale: m.head.scale, k6: m.head.k6, kq: m.head.kq };
+                let raw = ds.draft(
+                    &main, w, &self.near.dspine2_slot, head_desc, self.kv_end, self.opt.kv, ssm_base, m.rot,
+                    input, self.tokens.len(), self.placed.2, most, seq,
+                    || main.hand_over(ev7),
+                    |ids_dev, emb_st, dummy_past, b| {
+                        main.launch(k.d_embed, (b as u32, 1), (H / 32) as u32, &Embed { table: m.embed_dev, ids: ids_dev, st: emb_st, past: dummy_past });
+                    },
+                    |pred_xn, logits_dst, n| {
+                        self.gemv_to(&m.head, pred_xn, logits_dst, n, LOGITS);
+                    },
+                );
+                self.last_n = 0;
+                let (mut out, mut all) = (vec![], 1.0f32);
+                for (i, (tok, prob)) in raw.into_iter().enumerate() {
+                    all *= self.trust[i][bin(prob)];
+                    if all < self.opt.bar && i > 0 { break; }
+                    out.push((tok, prob));
+                    if self.near.on {
+                        let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x| x.0)).collect();
+                        self.soon(&more);
+                    }
+                    if all < self.opt.bar * 1.6 { break; }
+                }
+                let gid = self.sc.token + 64;
+                unsafe {
+                    let h = self.h_ids.add(self.ids_at);
+                    *h = input;
+                    for (i, &(tok, _)) in out.iter().enumerate() { *h.add(1 + i) = tok; }
+                    main.copy_h2d(gid, h as *const u8, (1 + out.len()) * 4);
+                }
+                (gid, out)
+            }
+            Draft::Mtp(d) => {
+                let most = most.min(MTP_DRAFTS);
+                let c = self.new_pairs(input);
+                let gid = self.sc.token + 64;
+                self.main.launch(self.k.d_token, (1, 1), 1, &TokenA { token: gid, v: input });
+                let (mut out, mut all) = (vec![], 1.0);
+                let mut next = (self.pair_ids(), self.last_h, c, self.pairs);
+                for i in 0..most {
+                    let host = unsafe { &*(self.guess_at(i) as *const [AtomicU32; 2]) };
+                    host[0].store(u32::MAX, Release);
+                    let (ids, hs, n, at) = next;
+                    let h = self.drafting(|e| e.draft_step(d, ids, hs, n, at, gid + (i * 4 + 4) as Ptr, p(e.guess_at(i)), p(e.mails) as Ptr + ((MOE * VT + i) * MAIL) as Ptr));
+                    next = (gid + (i * 4 + 4) as Ptr, h, 1, at + n);
+                    self.flush();
+                    spin(|| host[0].load(Acquire) != u32::MAX);
+                    let (tok, prob) = (host[0].load(Acquire), f32::from_bits(host[1].load(Acquire)));
+                    all *= self.trust[i][bin(prob)];
+                    if all < self.opt.bar && i > 0 { break; }
+                    out.push((tok, prob));
+                    if self.near.on { let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x: &(u32, f32)| x.0)).collect(); self.soon(&more); }
+                    if all < self.opt.bar * 1.6 { break; } // the next one would hardly pass
+                }
+                self.pairs += c;
+                (gid, out)
+            }
         }
-        self.pairs += c;
-        (gid, out)
     }
     /// Only NemoChonk's draft head keeps words of earlier chats.
     fn forget(&mut self) {}
     /// Before a pass with guesses from the text: the draft head still has to see the pairs of the last pass.
     fn draft_catch_up(&mut self, input: u32) {
-        if self.last_n == 0 { return; }
-        let (m, c) = (self.m.clone(), self.new_pairs(input));
-        let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
-        self.drafting(|e| e.draft_in(m.draft.as_ref().unwrap(), ids, hs, c, at));
-        self.pairs += c;
+        let m = self.m.clone();
+        match m.draft.as_ref() {
+            Some(Draft::DSpine2(_)) => {
+                if self.near.dspine2_pending.1 > 0 {
+                    if let Some(ds) = &self.near.dspine2 {
+                        let (base, used) = self.near.dspine2_pending;
+                        ds.commit_decode(&self.main, &mut self.near.dspine2_slot, base, used, self.tokens.len());
+                    }
+                    self.near.dspine2_pending = (0, 0);
+                }
+                self.last_n = 0;
+            }
+            Some(Draft::Mtp(d)) => {
+                if self.last_n == 0 { return; }
+                let c = self.new_pairs(input);
+                let (ids, hs, at) = (self.pair_ids(), self.last_h, self.pairs);
+                self.drafting(|e| e.draft_in(d, ids, hs, c, at));
+                self.pairs += c;
+            }
+            None => {}
+        }
     }
     /// After a chunk of the prompt: the draft head sees its last pairs, as far as it looks back. Only their keys and values count.
     fn prompt_pairs(&mut self, ids: &[u32], at: usize, t: usize) {
         let m = self.m.clone();
-        let Some(d) = &m.draft else { return };
-        let (k, s, big) = (self.k, self.main, self.sc);
+        match &m.draft {
+            Some(Draft::DSpine2(_)) => {
+                if let Some(ds) = &self.near.dspine2 {
+                    let (k, s) = (self.k, self.main);
+                    self.enter(k.d_enter, t - 1, 1, Some(&m.head_mix), EnterA::default());
+                    self.mix(&m.head_mix, self.sc.xa, 1);
+                    ds.tap_prefill_h(&s, self.sc.xa, &self.near.dspine2_slot);
+                    self.near.dspine2_slot.bnd_len = (self.near.dspine2_slot.bnd_len + t).min(3);
+                    self.near.dspine2_slot.pos = self.tokens.len() + t;
+                    self.near.dspine2_slot.ready = true;
+                    self.near.dspine2_pending = (0, 0);
+                }
+                self.last_n = 0;
+                self.main.sync();
+            }
+            Some(Draft::Mtp(d)) => {
+                self.prompt_pairs_mtp(d, ids, at, t);
+            }
+            None => {}
+        }
+    }
+    fn prompt_pairs_mtp(&mut self, d: &Mtp, ids: &[u32], at: usize, t: usize) {
+        let (m, k, s, big) = (self.m.clone(), self.k, self.main, self.sc);
         let st = ids.len().saturating_sub(SEEN).max(at) - at;
         const N: usize = 256;
         // the buffers of the routed experts are free now
@@ -2660,6 +2845,16 @@ impl Engine {
                 self.stamp("enter");
                 let um = half(sc.um, o);
                 self.mix_many(&blk.amix, sc.xa, n);
+                if let Some(ds) = &self.near.dspine2 {
+                    if let Some(slot_i) = super::dspine2::TAPS.iter().position(|&tb| tb == b) {
+                        if o + n == t { ds.tap_prefill_aux(&s, sc.xa, &self.near.dspine2_slot, slot_i, n - 1); }
+                    }
+                    if let Some(bnd_i) = super::dspine2::GDN_TAPS.iter().position(|&tb| tb == b) {
+                        let start = t.saturating_sub(3);
+                        let a = o.max(start);
+                        if a < o + n { ds.tap_prefill_bnd(&s, sc.xa, &self.near.dspine2_slot, bnd_i, a - o, o + n - a); }
+                    }
+                }
                 self.stamp("mix");
                 match &blk.mixer {
                     Mixer::Gdn(g) => {
@@ -2676,7 +2871,13 @@ impl Engine {
                         self.gemm(&g.out, sc.o, um, n, H);
                         self.stamp("linear attention, output");
                     }
-                    Mixer::Attn(a) => { self.attention(a, sc.xa, um, pos + o, n); self.stamp("attention, output"); }
+                    Mixer::Attn(a) => {
+                        self.attention(a, sc.xa, um, pos + o, n);
+                        if let Some(ds) = &self.near.dspine2 {
+                            if a.layer >= 5 && o + n == t { ds.tap_prefill_iq(&s, sc.iq, &self.near.dspine2_slot, a.layer - 5, n - 1); }
+                        }
+                        self.stamp("attention, output");
+                    }
                 }
                 self.enter(k.p_enter, o, n, Some(&blk.fmix), EnterA { u: um, ..EnterA::default() });
                 self.stamp("enter");
@@ -2818,7 +3019,21 @@ impl Engine {
         }
         t("attention, output", 10, a.out.bytes(), &|| self.gemv(&a.out, sc.o, sc.um, 1));
         t("output head", 1, m.head.bytes(), &|| self.gemv(&m.head, sc.xa, sc.vocab, 1));
-        if let Some(d) = &m.draft { t("draft head, one guess", 0, 0, &|| { self.draft_step(d, p(self.h_ids), sc.xn, 1, 2048, sc.token + 68, p(self.guess_at(0)), p(self.mails) + (MOE * VT * MAIL) as Ptr); }); }
+        match &m.draft {
+            Some(Draft::Mtp(d)) => t("draft head, one guess", 0, 0, &|| { self.draft_step(d, p(self.h_ids), sc.xn, 1, 2048, sc.token + 68, p(self.guess_at(0)), p(self.mails) + (MOE * VT * MAIL) as Ptr); }),
+            Some(Draft::DSpine2(w)) => {
+                if let Some(ds) = &self.near.dspine2 {
+                    let ssm_base = self.state[self.ring] + super::dspine2::SSM_BASE_OFF as Ptr;
+                    let (main, k) = (self.main, self.k);
+                    t("dspine2, backbone (B=5)", 0, 0, &|| {
+                        ds.forward_backbone(&main, w, &self.near.dspine2_slot, self.kv_end, self.opt.kv, ssm_base, m.rot, 100, self.tokens.len().max(1), 0, super::dspine2::MAX_DRAFTS, self.near.dspine2_slot.ready, &|ids_dev, emb_st, dummy_past, b| {
+                            main.launch(k.d_embed, (b as u32, 1), (H / 32) as u32, &Embed { table: m.embed_dev, ids: ids_dev, st: emb_st, past: dummy_past });
+                        });
+                    });
+                }
+            }
+            None => {}
+        }
         println!("sum {:.2} ms per token", total / 1000.0);
         self.reset();
     }
