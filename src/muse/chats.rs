@@ -356,27 +356,66 @@ impl Engine {
         while !over && !who.iter().any(|&i| full_up(self, i)) && (turn == 0 || !self.paused()) {
             let (began, way) = (Instant::now(), if drafts { self.pays[n_chats].next() } else { 0 });
             // what each chat probably goes on with; the draft model's guesses are queued for all before the first is needed
+            let spare = WIDEST - n_chats;
             let mut said: Vec<(Vec<u32>, Vec<(u32, usize)>, usize)> = vec![]; // from the text; the guesses; rows
+            let mut plans: Vec<Option<Vec<(f32, f32, usize, usize, usize)>>> = vec![];
             let mut ask = vec![];
             for (j, w) in work.iter().enumerate() {
                 self.select(who[j]);
-                let share = WIDEST / n_chats + ((j + turn) % n_chats < WIDEST % n_chats) as usize;
+                let share = if self.opt.adaptive && way == 1 {
+                    1 + spare
+                } else {
+                    WIDEST / n_chats + ((j + turn) % n_chats < WIDEST % n_chats) as usize
+                };
                 let room = share.min(room_to_step(self.tokens.len())).min(w.left);
                 let text: Vec<u32> = if copies > 0 { self.look.guess(copies.min(room - 1)).into_iter().take_while(|&t| word(t) == t).collect() } else { vec![] };
                 let copied = !text.is_empty() && self.look.rate[self.look.class] > if way == 1 { 0.8 } else { 0.3 };
                 let mut guess = vec![];
+                let mut plan = None;
                 if copied { guess = text.iter().copied().zip(0..).collect(); }
                 else if way == 1 && room > 1 {
-                    if self.chats[who[j]].plan.is_some_and(|at| self.surest(at) >= still) { guess = self.from_plan(w.left - 1, room); }
-                    else { self.sketch(w.input); ask.push((j, self.flash.as_ref().unwrap().seq)); }
+                    if let Some(at) = self.chats[who[j]].plan.filter(|&at| self.surest(at) >= still) {
+                        if self.opt.adaptive { plan = Some(self.branch_nodes(at, w.left - 1, room)); }
+                        else { guess = self.from_plan(w.left - 1, room); }
+                    } else { self.sketch(w.input); ask.push((j, self.flash.as_ref().unwrap().seq)); }
                 }
                 said.push((text, guess, room));
+                plans.push(plan);
             }
             for &(j, seq) in &ask {
                 self.select(who[j]);
                 self.sketched(seq);
                 self.chats[who[j]].plan = Some((0, 0));
-                said[j].1 = self.from_plan(work[j].left - 1, said[j].2);
+                if self.opt.adaptive {
+                    plans[j] = Some(self.branch_nodes((0, 0), work[j].left - 1, said[j].2));
+                } else {
+                    said[j].1 = self.from_plan(work[j].left - 1, said[j].2);
+                }
+            }
+            if self.opt.adaptive && way == 1 {
+                let mut survivals: Vec<Vec<f32>> = Vec::with_capacity(n_chats);
+                let mut max_per_chat: Vec<usize> = Vec::with_capacity(n_chats);
+                for j in 0..n_chats {
+                    let cap = said[j].2.saturating_sub(1);
+                    max_per_chat.push(cap);
+                    if let Some(nodes) = &plans[j] {
+                        survivals.push(nodes[1..].iter().map(|n| n.0).collect());
+                    } else if !said[j].1.is_empty() {
+                        self.select(who[j]);
+                        survivals.push(vec![self.look.rate[self.look.class]; said[j].1.len()]);
+                    } else {
+                        survivals.push(vec![]);
+                    }
+                }
+                let alloc = crate::adaptive::allocate_slots(&survivals, spare, &max_per_chat, LEAST);
+                for j in 0..n_chats {
+                    if let Some(nodes) = &plans[j] {
+                        self.select(who[j]);
+                        said[j].1 = self.materialize_tree(nodes, 1 + alloc[j]);
+                    } else {
+                        said[j].1.truncate(alloc[j]);
+                    }
+                }
             }
             // the rows
             let (mut parts, mut ids, mut us, mut adjust): (Vec<Part>, Vec<u32>, Vec<f32>, Vec<usize>) = Default::default();

@@ -276,6 +276,7 @@ pub struct Engine {
     pace: [(f32, f32); 2], // recent tokens and milliseconds per pass, without and with guesses
     rest: usize,         // tokens to write without the draft head, because it did not pay
     trust: [[f32; 10]; VT - 1], // how often a guess is right, by its position and the draft head's confidence
+    adaptive: crate::adaptive::Adaptive, // online logistic calibration + cost-surface adaptive draft/verify length
     last_h: Ptr,         // final hidden states of the last `last_n` processed tokens, for the draft head
     last_n: usize,
     last_chunk: bool,    // of the prompt being read
@@ -612,7 +613,7 @@ impl Engine {
         });
         let kv_top = arena + arena_len as Ptr;
         let mut e = Engine {
-            own, sizes, lent: 0, k, kt, sk, states, small: sc, look: Lookup::default(), pace: PACE, rest: 0, trust: std::array::from_fn(|_| std::array::from_fn(|b| 0.1 + 0.08 * b as f32)), last_h: 0, last_n: 0, last_chunk: false, pairs: 0, main, copy, ferry: Ferry::new(), sc, arena, arena_len, kv_end: arena + arena_len as Ptr, kvb, kvkvb, kv_layer, kv_stage, kv_idxb, stage: 0, win_base: if plan.win > 0 { arena + arena_len as Ptr - (plan.win * kvkvb) as Ptr } else { 0 }, win: plan.win, win_mask: plan.win_mask, first: 0, spill_host, spill_dev, spill_blocks: plan.spill_blocks, spill_src: Relay::new(), spill_dst: Relay::new(), spill_copy: Stream::new(), stage_bufs: [0; 2], stage_ready: [Relay::new(), Relay::new()], stage_free: [Relay::new(), Relay::new()], table, n_slots, state, ring: 0, tokens: vec![], marks: vec![], spare: vec![], parked: vec![], passing: 0, chats: std::iter::once((0, Own::default())).chain(more).zip(shown).map(|((s, o), h)| Chat::new(s, o, kv_top, h)).collect(), cur: 0, ids_at: 0, pays: std::array::from_fn(Pays::new), pause: None, lead: None, splits: vec![], clock: 0, cancel: Arc::new(AtomicBool::new(false)), progress: None, progress_cache: 0,
+            own, sizes, lent: 0, k, kt, sk, states, small: sc, look: Lookup::default(), pace: PACE, rest: 0, trust: std::array::from_fn(|_| std::array::from_fn(|b| 0.1 + 0.08 * b as f32)), adaptive: crate::adaptive::Adaptive::new(VT - 1, true), last_h: 0, last_n: 0, last_chunk: false, pairs: 0, main, copy, ferry: Ferry::new(), sc, arena, arena_len, kv_end: arena + arena_len as Ptr, kvb, kvkvb, kv_layer, kv_stage, kv_idxb, stage: 0, win_base: if plan.win > 0 { arena + arena_len as Ptr - (plan.win * kvkvb) as Ptr } else { 0 }, win: plan.win, win_mask: plan.win_mask, first: 0, spill_host, spill_dev, spill_blocks: plan.spill_blocks, spill_src: Relay::new(), spill_dst: Relay::new(), spill_copy: Stream::new(), stage_bufs: [0; 2], stage_ready: [Relay::new(), Relay::new()], stage_free: [Relay::new(), Relay::new()], table, n_slots, state, ring: 0, tokens: vec![], marks: vec![], spare: vec![], parked: vec![], passing: 0, chats: std::iter::once((0, Own::default())).chain(more).zip(shown).map(|((s, o), h)| Chat::new(s, o, kv_top, h)).collect(), cur: 0, ids_at: 0, pays: std::array::from_fn(Pays::new), pause: None, lead: None, splits: vec![], clock: 0, cancel: Arc::new(AtomicBool::new(false)), progress: None, progress_cache: 0,
             svc, pool: Pool::new(opt.threads), mails: co((MOE + 1) * VT * MAIL) as _, share: None, replies: co(MOE * VT * XO * 4) as _, reply_flags: co(MOE * 64) as _, outs: co(8192) as _,
             step: 0, ev: (0..8).map(|_| Event::new()).collect(), part_done: (0..MAX_PARTS).map(|_| Relay::new()).collect(), belt: vec![], lanes: vec![], leaving: VecDeque::new(), refill: VecDeque::new(), refill_ev: vec![], eager: false, part_ready: (0..MAX_PARTS).map(|_| Relay::new()).collect(), early: vec![], turn: 0, from_ssd: FromSsd { read: vec![0; ALL], ..Default::default() }, coming: vec![], ahead_ready: Relay::new(), ahead_done: Relay::new(), back: Stream::new(), lat_ready: Event::new(), lat_copied: Event::new(),
             h_ids: co(c.max(64) * 4) as _, h_route: co(c * KX * 4) as _, h_wts: co(c * KX * 4) as _, h_lat: co(c * XI * 2) as _, h_on: co(c * KX) as _, h_cpu: co(c * XO * 4) as _,
@@ -720,7 +721,7 @@ impl Engine {
     }
     /// Tokens over which expert use is averaged.
     pub fn set_memory(&mut self, tokens: f32) { self.opt.memory = tokens; self.svc.memory.store(tokens.to_bits(), Relaxed); }
-    pub fn trust(&self) -> String { self.trust.iter().map(|r| r.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join(" | ") }
+    pub fn trust(&self) -> String { if self.opt.adaptive { self.adaptive.summary(VT - 1) } else { self.trust.iter().map(|r| r.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join(" | ") } }
     /// Of the model's own experts: the draft head's are not counted, as they are not in `all_experts` either.
     pub fn vram_experts(&self) -> usize { self.svc.cache.lock().unwrap().0.table[..MOE * EXPERTS].iter().filter(|&&s| s >= 0).count() }
     pub fn stats(&self) -> Stats { self.svc.cache.lock().unwrap().1 }
@@ -1279,7 +1280,11 @@ impl Engine {
         if repeats.is_some() && self.h_adjust.is_null() { self.h_adjust = hip::host_alloc(VT * PENALIZED * 8, true) as _; }
         let cap = DRAFTS.min(self.widest() - 1);
         let most = if self.opt.guess == 0 { 0 } else { self.opt.copy.clamp(self.opt.guess.min(cap), self.widest() - 1) };
-        if most > 0 && !w.begun { self.look.start(&self.tokens, lead.unwrap_or(first)); if lead.is_some() { self.look.push(first); } }
+        if most > 0 && !w.begun {
+            self.look.start(&self.tokens, lead.unwrap_or(first));
+            if lead.is_some() { self.look.push(first); }
+            if self.opt.adaptive { self.adaptive.reset_sequence(); }
+        }
         self.service(true);
         let m_draft = self.m.draft.is_some() && most > 0;
         let mut input = first;
@@ -1326,17 +1331,18 @@ impl Engine {
                 let at = self.tokens.len() + 1;
                 // A long match in the text beats the draft head; otherwise the draft head guesses, unless it did not pay lately.
                 let copy = !text.is_empty() && room > 0 && self.look.rate[self.look.class] > if m_draft { 0.8 } else { 0.4 };
-                if copy || (m_draft && self.draft_ready() && room > 0 && self.rest == 0) {
+                if copy || (m_draft && self.draft_ready() && room > 0 && self.rest == 0 && !(self.opt.adaptive && self.adaptive.should_skip_draft())) {
                     self.soon(&[input]);
+                    let draft_ceil = room.min(self.opt.guess).min(DRAFTS);
                     let (ids, guess, sure) = if copy {
                         unsafe { *self.h_ids.add(8) = input; std::ptr::copy_nonoverlapping(text.as_ptr(), self.h_ids.add(9), text.len()); }
                         if m_draft { self.draft_catch_up(input); }
                         (p(self.h_ids) + 32, text.clone(), vec![])
                     } else {
                         // the guesser may use the random numbers of the model's own draw, where that simply adds one to every score
-                let luck = if draw_mode(sp) == 2 { 1.0 / sp.temp } else { 0.0 };
-                let at = self.tokens.len();
-                let (ids, g) = self.draft(input, room.min(self.opt.guess).min(DRAFTS), (luck, std::array::from_fn(|i| uniform(at + i))));
+                        let luck = if draw_mode(sp) == 2 { 1.0 / sp.temp } else { 0.0 };
+                        let at = self.tokens.len();
+                        let (ids, g) = self.draft(input, draft_ceil, (luck, std::array::from_fn(|i| uniform(at + i))));
                         (ids, g.iter().map(|x| x.0).collect(), g.iter().map(|x| x.1).collect::<Vec<f32>>())
                     };
                     let drafted = sure.len();
@@ -1344,6 +1350,7 @@ impl Engine {
                     self.fit_kv(pos + n);
                     let us: Vec<f32> = (0..n).map(|t| uniform(pos + t)).collect();
                     if let Some(r) = &mut repeats { self.penalize(r, &guess); }
+                    let t_pass = Instant::now();
                     if self.step_by_step() { let all = [&[input], &guess[..]].concat(); self.now(&all); }
                     self.eager = true;
                     self.pass(ids, pos, n, Some((sp, &us)), false);
@@ -1367,15 +1374,24 @@ impl Engine {
                         if stop || !right { break; }
                     }
                     if used < n { self.drawn(step, n - 1); } // the rest of the pass must be over before its state is dropped
+                    let pass_ms = (t_pass.elapsed().as_secs_f32() * 1000.0).min(SLOW);
                     seen = sent;
                     if self.opt.belt != Some(1) { self.swap_in(sent, seen, false); }
-                    for i in 0..drafted.min(used) { let r = &mut self.trust[i][bin(sure[i])]; *r += 0.03 * ((i + 1 < used) as u32 as f32 - *r); }
+                    if self.opt.adaptive {
+                        if copy {
+                            self.adaptive.cost.observe_pass(n, pass_ms);
+                        } else {
+                            self.adaptive.observe_verify(&sure, used, pass_ms, self.draft_is_causal(), draft_ceil);
+                        }
+                    } else {
+                        for i in 0..drafted.min(used) { let r = &mut self.trust[i][bin(sure[i])]; *r += 0.03 * ((i + 1 < used) as u32 as f32 - *r); }
+                    }
                     let news: Vec<u32> = self.tokens[at.min(self.tokens.len())..].iter().copied().chain(std::iter::once(input)).collect();
                     self.look.learn(&text, &news);
-let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
+                    let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
                     self.pace[1].0 += 0.03 * (used as f32 - self.pace[1].0);
                     self.pace[1].1 += 0.03 * (ms - self.pace[1].1);
-                    if self.pace[1].1 / self.pace[1].0 > self.pace[0].1 * 1.02 { self.rest = 60; self.pace[1] = PACE[1]; } // slower than without
+                    if !self.opt.adaptive && self.pace[1].1 / self.pace[1].0 > self.pace[0].1 * 1.02 { self.rest = 60; self.pace[1] = PACE[1]; } // slower than without
                     self.last_n = used;
                     self.trim_draft_taps(used);
                     { let mut g = self.svc.cache.lock().unwrap(); g.1.passes += 1; g.1.guesses += guess.len() as u64; g.1.right += used as u64 - 1;
@@ -1391,6 +1407,7 @@ let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
             if !on_gpu { self.set_token(input); on_gpu = true; }
             if m_draft && ahead == 0 { self.draft_skip(input); }
             if self.step_by_step() { last = Instant::now(); }
+            let t_one = Instant::now();
             while ahead < 1 + if repeats.is_some() || self.step_by_step() { 0 } else { AHEAD as usize } && got + ahead < max && !(hold && ahead > 0) {
                 let pos = self.tokens.len() + ahead;
                 self.fit_kv(pos + 1);
@@ -1406,6 +1423,9 @@ let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
             }
             let step = self.step - ahead as u64;
             let drawn = self.drawn(step, 0);
+            if self.opt.adaptive && ahead == 1 {
+                self.adaptive.cost.observe_pass(1, (t_one.elapsed().as_secs_f32() * 1000.0).min(SLOW));
+            }
             let pos = self.tokens.len();
             self.tokens.push(input);
             self.draft_commit_single(step);
@@ -1430,7 +1450,9 @@ let ms = (t0.elapsed().as_secs_f32() * 1000.0).min(SLOW);
             if most > 0 { self.look.push(input); 
                 let now = last.elapsed().as_secs_f32() * 1000.0;
                 last = Instant::now();
-if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - self.pace[0].1); }
+if ahead > 0 || self.step_by_step() {
+                self.pace[0].1 += 0.03 * (now.min(SLOW) - self.pace[0].1);
+            }
                 self.rest = self.rest.saturating_sub(1);
                 hold = max > got + 1 && (self.look.promising() || (m_draft && self.rest == 0));
             }
@@ -1449,6 +1471,9 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
         if stamps().is_some() { println!("{} passes", self.svc.cache.lock().unwrap().1.passes - stamped); self.report_stamps(got, host0.elapsed().as_secs_f64()); }
         self.finish_swap();
         self.service(false);
+        if self.opt.adaptive && std::env::var_os("PYROCLAST_ADAPTIVE_DEBUG").is_some() {
+            eprintln!("  adaptive: {}", self.adaptive.summary(VT - 1));
+        }
         (w.input, w.repeats, w.begun) = (input, repeats, true);
         w.left = w.left.saturating_sub(got);
         w.over = stopped || w.left == 0 || end(self);
@@ -1892,7 +1917,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
         if !m_draft || !self.draft_ready() || room == 0 || way == 0 { if m_draft { self.draft_skip(input); } return (vec![], vec![], text); }
         let (luck, at) = (if draw_mode(sp) == 2 { 1.0 / sp.temp } else { 0.0 }, self.tokens.len());
         let (_, mut g) = self.draft(input, room.min(self.opt.guess).min(DRAFTS), (luck, std::array::from_fn(|i| uniform(sp.seed, at + i))));
-        if way == 1 { let sure = (0..g.len()).take_while(|&i| self.trust[i][bin(g[i].1)] >= SURE).count(); g.truncate(sure); }
+        if way == 1 && !self.opt.adaptive { let sure = (0..g.len()).take_while(|&i| self.trust[i][bin(g[i].1)] >= SURE).count(); g.truncate(sure); }
         if self.m.all() > MOE * EXPERTS {
             let mut c = self.svc.cache.lock().unwrap();
             for i in 0..self.m.mtp_heat_steps(g.len()) { for e in unsafe { std::ptr::read_volatile(&(*(self.mails as *const u8).add((MOE * VT + i) * MAIL).cast::<Mail>()).ids) } { c.0.heat[MOE * EXPERTS + e as usize % EXPERTS] += DRAFT_WORTH / self.opt.memory; } }
@@ -1928,16 +1953,51 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
             let mut news = 0;
             let spare = self.widest() - n_chats;
             let mut rows = Rows { n: 0, first: vec![0], from: vec![], to: std::array::from_fn(|r| free.get(r).map_or(0, |&f| self.state[f])), kv: [0; VT], pos: [0; VT], past: [0; VT], shift: [0; VT] };
-            let mut said = vec![];
+            let mut said: Vec<(Vec<u32>, Vec<f32>, Vec<u32>)> = Vec::with_capacity(n_chats);
+            let mut survivals: Vec<Vec<f32>> = Vec::with_capacity(n_chats);
+            let mut max_per_chat: Vec<usize> = Vec::with_capacity(n_chats);
             self.now(&[]);
             for j in 0..n_chats {
                 let (i, w) = (who[j], &work[j]);
-                let room = (spare / n_chats + ((j + turn) % n_chats < spare % n_chats) as usize).min(w.left - 1);
+                let room = if self.opt.adaptive && way > 0 {
+                    spare.min(w.left - 1)
+                } else {
+                    (spare / n_chats + ((j + turn) % n_chats < spare % n_chats) as usize).min(w.left - 1)
+                };
                 (self.cur, self.ids_at) = (i, 16 + j * VT);
                 self.exchange();
                 let g = self.guesses(w.input, room, &w.sp, way);
-                self.now_too(&[&[w.input], &g.0[..]].concat());
+                if self.opt.adaptive && way > 0 {
+                    let s = if !g.1.is_empty() {
+                        self.adaptive.est.survivals(&g.1)
+                    } else if !g.0.is_empty() {
+                        vec![self.look.rate[self.look.class]; g.0.len()]
+                    } else {
+                        vec![]
+                    };
+                    survivals.push(s);
+                    max_per_chat.push(room);
+                } else {
+                    self.now_too(&[&[w.input], &g.0[..]].concat());
+                }
                 self.exchange();
+                said.push(g);
+            }
+            if self.opt.adaptive && way > 0 {
+                let min_s = if way == 1 { 0.5 } else { 0.05 };
+                let alloc = crate::adaptive::allocate_slots(&survivals, spare, &max_per_chat, min_s);
+                for (j, g) in said.iter_mut().enumerate() {
+                    g.0.truncate(alloc[j]);
+                    g.1.truncate(alloc[j]);
+                    let i = who[j];
+                    self.cur = i;
+                    self.exchange();
+                    self.now_too(&[&[work[j].input], &g.0[..]].concat());
+                    self.exchange();
+                }
+            }
+            for j in 0..n_chats {
+                let (i, w, g) = (who[j], &work[j], &said[j]);
                 let (c, r0) = (&self.chats[i], rows.n);
                 for (t, &id) in std::iter::once(&w.input).chain(&g.0).enumerate() {
                     unsafe { *self.h_ids.add(8 + r0 + t) = id; }
@@ -1946,7 +2006,6 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
                 rows.n += 1 + g.0.len();
                 rows.first.push(rows.n);
                 rows.from.push(c.state);
-                said.push(g);
             }
             self.ids_at = 0;
             self.adjust = [0; VT];
@@ -2009,7 +2068,11 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
                 let c = &mut self.chats[i];
                 std::mem::swap(&mut self.state[free[r0 + used - 1]], &mut c.state);
                 (c.last_h, c.last_n) = (at_draft + (r0 * SHOWN) as Ptr, used);
-                for i in 0..sure.len().min(used) { let r = &mut self.trust[i][bin(sure[i])]; *r += 0.03 * ((i + 1 < used) as u32 as f32 - *r); }
+                if self.opt.adaptive {
+                    if !sure.is_empty() { self.adaptive.est.observe(sure, used.saturating_sub(1)); }
+                } else {
+                    for i in 0..sure.len().min(used) { let r = &mut self.trust[i][bin(sure[i])]; *r += 0.03 * ((i + 1 < used) as u32 as f32 - *r); }
+                }
                 let news: Vec<u32> = c.tokens[at.min(c.tokens.len())..].iter().copied().chain(std::iter::once(w.input)).collect();
                 c.look.learn(text, &news);
                 w.over |= c.tokens.len() + VT >= self.max_ctx();
@@ -2235,6 +2298,7 @@ if ahead > 0 || self.step_by_step() { self.pace[0].1 += 0.03 * (now.min(SLOW) - 
         self.tokens.clear();
         self.turned();
         self.draft_rewind(None);
+        self.adaptive.reset_sequence();
         (self.pairs, self.last_n) = (0, 0);
         while let Some(m) = self.marks.pop() { self.spare.push(m.buf); }
         self.first = 0;

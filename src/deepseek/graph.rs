@@ -249,6 +249,7 @@ impl Engine {
     /// Where a pass leaves what a guesser wants to see of the model.
     fn for_draft(&self, _: usize) -> Ptr { self.sc.tap }
     fn draft_ready(&self) -> bool { self.last_n > 0 }
+    fn draft_is_causal(&self) -> bool { false }
     fn draft_rewind(&mut self, _: Option<usize>) {}
     fn draft_commit_single(&mut self, _: u64) {}
     fn draft_skip(&mut self, _: u32) {}

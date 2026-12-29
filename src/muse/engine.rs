@@ -206,6 +206,7 @@ pub struct Engine {
     ev: [Event; 4],
     look: Lookup,
     pace: Pace,
+    est: crate::adaptive::AcceptanceEstimator,
     usual: std::ops::Range<u32>,
     cancel: Arc<AtomicBool>,
     /// Optional callback for live prefill progress; `None` disables reporting.
@@ -361,7 +362,7 @@ impl Engine {
             flash,
             k, main, sc, kv, ctx, ring, win, win_mask, first: 0, spill_host, spill_blocks, spill_per_layer, spill_copy, spill_src: Relay::new(), spill_dst: Relay::new(), stage_bufs, stage_ready: [Relay::new(), Relay::new()], stage_free: [Relay::new(), Relay::new()], stage_parity: 0, stage_prefetched: NO_PREFETCH, tree: LINE, kept: (kept_at, home.list.len() as u32), kept_less: (less_at, home.list_less.len() as u32), home, form, less: Less::new(&module, opt.kv), _module: module, held: (0, 0), tokens: vec![], marks: vec![], spare, parked: vec![], clock: 0, pictures: vec![], eyes: None, weights_copy: std::ptr::null_mut(), splits: vec![],
             h_ids: hip::try_host_alloc((ctx + WIDEST) * 4, true)? as _, outs: hip::try_host_alloc(WIDEST * 64, true)? as _, h_adjust: std::ptr::null_mut(),
-            step: 0, ev: std::array::from_fn(|_| Event::new()), look: Lookup::default(), pace: Pace::default(), usual: 0..VOCAB as u32, cancel: Arc::default(), progress: None, progress_cache: 0,
+            step: 0, ev: std::array::from_fn(|_| Event::new()), look: Lookup::default(), pace: Pace::default(), est: crate::adaptive::AcceptanceEstimator::new(), usual: 0..VOCAB as u32, cancel: Arc::default(), progress: None, progress_cache: 0,
             opt: Options { chunk, park: opt.park.min(opt.ram.map_or(usize::MAX, |r| r / 2)), ..opt }, own: own.get(), m, stats: Stats::default(), times: [0.0; 6],
         };
         e.tell_all();
@@ -792,40 +793,73 @@ impl Engine {
         s.launch(k.d_flag, (1, 1), 1, &Flag { flag: p(f.flag), v: f.seq });
         s.hand_over(self.ev[2]);
     }
-    /// The guesses most likely to come true, at most `deep` tokens ahead: each with the row of the pass it follows. A straight line
-    /// where the draft model is sure, branches where it is not.
-    fn grow(&self, deep: usize, room: usize) -> Vec<(u32, usize)> { self.sketched(self.flash.as_ref().unwrap().seq); self.branches((0, 0), deep, room, true) }
     /// Waits for the present chat's guess with this number.
     fn sketched(&self, seq: u32) { let flag = unsafe { AtomicU32::from_ptr(self.flash.as_ref().unwrap().flag) }; while flag.load(Acquire) != seq { std::hint::spin_loop(); } }
-    /// `grow` from any place of the guess on: `at` is the depth and the candidate there that came true. `choose`: fewer if a narrow pass pays more.
-    fn branches(&self, at: (usize, usize), deep: usize, room: usize, choose: bool) -> Vec<(u32, usize)> {
+    /// Expands a best-first conditional draft tree from `at`, keeping nodes in descending cumulative survival order
+    /// (every prefix is a connected tree rooted at `at`).
+    fn branch_nodes(&self, at: (usize, usize), deep: usize, room: usize) -> Vec<(f32, f32, usize, usize, usize)> {
         let f = self.flash.as_ref().unwrap();
         let deep = at.0 + deep.min(BLOCK);
-        let (best, scores) = unsafe { (std::slice::from_raw_parts(f.best, BLOCK * 16), std::slice::from_raw_parts(f.scores, BLOCK * RANK)) };
-        struct Node { p: f32, depth: usize, j: usize, from: usize }
-        let (mut open, mut took) = (vec![], vec![Node { p: 1.0, depth: at.0, j: at.1, from: 0 }]);
+        let scores = unsafe { std::slice::from_raw_parts(f.scores, BLOCK * RANK) };
+        let mut open: Vec<(f32, f32, usize, usize, usize)> = vec![]; // (survival p, raw edge q, depth, j, from)
+        let mut took: Vec<(f32, f32, usize, usize, usize)> = vec![(1.0, 1.0, at.0, at.1, 0)];
         while took.len() < WIDEST.min(room) {
-            let (from, last) = (took.len() - 1, took.last().unwrap());
-            if last.depth < deep.min(BLOCK - 1) {
-                let row = &scores[(last.depth + 1) * RANK + last.j * 16..][..16];
+            let (from, last) = (took.len() - 1, took[took.len() - 1]);
+            if last.2 < deep.min(BLOCK - 1) {
+                let row = &scores[(last.2 + 1) * RANK + last.3 * 16..][..16];
                 let top = row.iter().fold(f32::MIN, |a, &x| a.max(x));
                 let e: [f32; 16] = std::array::from_fn(|j| ((row[j] - top) * FLAT).exp());
-                let all = last.p / e.iter().sum::<f32>();
-                open.extend((0..16).map(|j| Node { p: e[j] * all, depth: last.depth + 1, j, from }).filter(|n| n.p >= LEAST));
+                let sum_e: f32 = e.iter().sum();
+                let step = last.2 - at.0;
+                for j in 0..16 {
+                    let q = e[j] / sum_e;
+                    let p = if self.opt.adaptive { last.0 * self.est.predict(step, q) } else { last.0 * q };
+                    if p >= LEAST { open.push((p, q, last.2 + 1, j, from)); }
+                }
             }
-            let Some(i) = (0..open.len()).max_by(|&a, &b| open[a].p.total_cmp(&open[b].p)) else { break };
+            let Some(i) = (0..open.len()).max_by(|&a, &b| open[a].0.total_cmp(&open[b].0)) else { break };
             took.push(open.swap_remove(i));
         }
-        // they were taken by falling chance, so the first ones are the best few
-        let hope = |n: &[Node]| n.iter().map(|n| n.p).sum::<f32>();
-        if choose && took.len() > NARROW && self.pace.narrow(hope(&took[..NARROW]), hope(&took)) { took.truncate(NARROW); }
-        // the likeliest line first: if it comes true, its keys are where they belong
+        took
+    }
+    /// Materializes the first `len` nodes (root included) parent-first so the likeliest line stays in place.
+    fn materialize_tree(&self, took: &[(f32, f32, usize, usize, usize)], len: usize) -> Vec<(u32, usize)> {
+        let best = unsafe { std::slice::from_raw_parts(self.flash.as_ref().unwrap().best, BLOCK * 16) };
+        let len = len.clamp(1, took.len());
         let (mut out, mut todo) = (vec![], vec![(0, 0)]);
         while let Some((i, row)) = todo.pop() {
-            let row = if i > 0 { out.push((best[took[i].depth * 16 + took[i].j], row)); out.len() } else { 0 };
-            for c in (i + 1..took.len()).rev().filter(|&c| took[c].from == i) { todo.push((c, row)); } // they were taken by falling chance
+            let row = if i > 0 { out.push((best[took[i].2 * 16 + took[i].3], row)); out.len() } else { 0 };
+            for c in (i + 1..len).rev().filter(|&c| took[c].4 == i) { todo.push((c, row)); }
         }
         out
+    }
+    /// Observes the verified prefix of the likeliest draft chain into the online logistic estimator.
+    fn observe_draft_chain(&mut self, guess: &[(u32, usize)], raw_qs: &[f32], accepted: usize) {
+        let mut chain = vec![];
+        let mut cur = 0usize;
+        while let Some(idx) = guess.iter().position(|g| g.1 == cur) {
+            if let Some(&q) = raw_qs.get(idx) { chain.push(q); }
+            cur = idx + 1;
+            if chain.len() > accepted { break; }
+        }
+        if !chain.is_empty() { self.est.observe(&chain, accepted.min(chain.len())); }
+    }
+    /// `grow` from any place of the guess on: `at` is the depth and the candidate there that came true. `choose`: fewer if a narrow pass pays more.
+    fn branches(&self, at: (usize, usize), deep: usize, room: usize, choose: bool) -> Vec<(u32, usize)> {
+        let (guess, _) = self.branches_with_raw(at, deep, room, choose);
+        guess
+    }
+    fn branches_with_raw(&self, at: (usize, usize), deep: usize, room: usize, choose: bool) -> (Vec<(u32, usize)>, Vec<f32>) {
+        let best = unsafe { std::slice::from_raw_parts(self.flash.as_ref().unwrap().best, BLOCK * 16) };
+        let mut took = self.branch_nodes(at, deep, room);
+        let hope = |n: &[(f32, f32, usize, usize, usize)]| n.iter().map(|n| n.0).sum::<f32>();
+        if choose && took.len() > NARROW && self.pace.narrow(hope(&took[..NARROW]), hope(&took)) { took.truncate(NARROW); }
+        let (mut out, mut qs, mut todo) = (vec![], vec![], vec![(0, 0)]);
+        while let Some((i, row)) = todo.pop() {
+            let row = if i > 0 { out.push((best[took[i].2 * 16 + took[i].3], row)); qs.push(took[i].1); out.len() } else { 0 };
+            for c in (i + 1..took.len()).rev().filter(|&c| took[c].4 == i) { todo.push((c, row)); }
+        }
+        (out, qs)
     }
     /// Puts the keys of a pass's rows that came true in order: row rows[i] to position pos + i.
     fn settle(&self, pos: usize, rows: &[usize]) {
@@ -1064,7 +1098,15 @@ impl Engine {
             let text: Vec<u32> = if most > 0 { self.look.guess(most.min(max - 1).min(room - 1)).into_iter().take_while(|&t| word(t) == t).collect() } else { vec![] }; // also judged when not used
             let sure = if drafts { 0.8 } else { 0.3 }; // what repeats is better than the draft model's guess only if it nearly always comes true
             let copied = !text.is_empty() && self.look.rate[self.look.class] > sure;
-            let guess: Vec<(u32, usize)> = if copied { text.iter().copied().zip(0..).collect() } else if drafts && max > 1 { self.sketch(w.input); self.grow(max - 1, room) } else { vec![] };
+            let (guess, raw_qs) = if copied {
+                (text.iter().copied().zip(0..).collect(), vec![])
+            } else if drafts && max > 1 {
+                self.sketch(w.input);
+                self.sketched(self.flash.as_ref().unwrap().seq);
+                self.branches_with_raw((0, 0), max - 1, room, true)
+            } else {
+                (vec![], vec![])
+            };
             let tree = Tree::of(&guess);
             let ids: Vec<u32> = std::iter::once(w.input).chain(guess.iter().map(|g| g.0)).collect();
             let us: Vec<f32> = (0..ids.len()).map(|t| uniform(sp.seed, pos + tree.deep(t))).collect();
@@ -1075,7 +1117,12 @@ impl Engine {
             self.tree = LINE;
             if max < w.left { w.left = max; }
             let used = self.take(w, &guess, &tree, 0, pos, &us, &text, rules.as_deref_mut(), f, ids.len() - 1);
-            if drafts && !copied { self.pace.learn(ids.len(), began.elapsed().as_secs_f64()); }
+            if drafts && !copied {
+                self.pace.learn(ids.len(), began.elapsed().as_secs_f64());
+                if self.opt.adaptive && !raw_qs.is_empty() {
+                    self.observe_draft_chain(&guess, &raw_qs, used.saturating_sub(1));
+                }
+            }
             self.stats.passes += 1;
             (w.told.passes, w.told.guesses, w.told.right) = (w.told.passes + 1, w.told.guesses + guess.len() as u64, w.told.right + used as u64 - 1);
             passes += 1;
@@ -1360,7 +1407,7 @@ impl crate::run::Engine for Engine {
     fn opt(&mut self) -> &mut Options { &mut self.opt }
     fn times(&mut self) -> &mut [f64; 6] { &mut self.times }
     fn stats(&self) -> Stats { self.stats }
-    fn trust(&self) -> String { "-".into() }
+    fn trust(&self) -> String { if self.opt.adaptive { self.est.summary(WIDEST - 1) } else { "-".into() } }
     fn pcie(&self) -> f64 { 0.0 }
     fn max_ctx(&self) -> usize { self.ctx }
     fn vram_bytes(&self) -> usize { self.own }

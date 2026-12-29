@@ -2541,6 +2541,9 @@ impl Engine {
         if self.m.has_dflash() { self.small.dflash_slot.ready(self.tokens.len(), self.last_n) }
         else { self.last_n > 0 }
     }
+    fn draft_is_causal(&self) -> bool {
+        matches!(self.m.draft.as_ref(), Some(Draft::DFlash(w)) if w.cfg.is_causal)
+    }
     fn draft_rewind(&mut self, pos: Option<usize>) {
         if self.m.has_dflash() {
             match pos { Some(p) => self.small.dflash_slot.rewind(p), None => self.small.dflash_slot.reset() }
@@ -2570,15 +2573,17 @@ impl Engine {
         match m.draft.as_ref().unwrap() {
             Draft::DFlash(w) => {
                 let df = self.near.dflash.as_ref().unwrap();
-                let most = most.min(super::dflash::MAX_DRAFTS);
+                let max_most = most.min(super::dflash::MAX_DRAFTS);
+                let draft_n = if self.opt.adaptive { self.adaptive.draft_len(max_most, w.cfg.is_causal) } else { max_most };
                 self.near.dflash_seq = self.near.dflash_seq.wrapping_add(1).max(1);
                 let seq = self.near.dflash_seq;
                 let pending = self.last_n;
                 let taps = self.last_h;
                 let (main, ev7, k) = (self.main, self.ev[7], self.k);
                 let mut slot = self.small.dflash_slot;
+                let t_draft = Instant::now();
                 let raw = df.draft(
-                    &main, w, &mut slot, taps, pending, input, most, seq,
+                    &main, w, &mut slot, taps, pending, input, draft_n, seq,
                     || main.hand_over(ev7),
                     |ids_dev, emb_st, dummy_past, b| {
                         main.launch(k.d_embed, (b as u32, 1), (H / 32) as u32, &Embed { table: m.embed_dev, ids: ids_dev, st: emb_st, past: dummy_past });
@@ -2587,20 +2592,33 @@ impl Engine {
                         self.gemv_to(&m.head, pred_xn, logits_dst, n, LOGITS);
                     },
                 );
+                let draft_ms = t_draft.elapsed().as_secs_f32() * 1000.0;
                 self.small.dflash_slot = slot;
                 self.sc.dflash_slot = slot;
                 self.last_n = 0;
-                let (mut out, mut all) = (vec![], 1.0f32);
-                for (i, (tok, prob)) in raw.into_iter().enumerate() {
-                    all *= self.trust[i][bin(prob)];
-                    if all < self.opt.bar && i > 0 { break; }
-                    out.push((tok, prob));
-                    if self.near.on {
+                let out: Vec<(u32, f32)> = if self.opt.adaptive {
+                    let raw_probs: Vec<f32> = raw.iter().map(|x| x.1).collect();
+                    let keep = self.adaptive.select_verify(&raw_probs, draft_n, draft_ms, true);
+                    let out: Vec<(u32, f32)> = raw.into_iter().take(keep).collect();
+                    if self.near.on && !out.is_empty() {
                         let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x| x.0)).collect();
                         self.soon(&more);
                     }
-                    if all < self.opt.bar * 1.6 { break; }
-                }
+                    out
+                } else {
+                    let (mut out, mut all) = (vec![], 1.0f32);
+                    for (i, (tok, prob)) in raw.into_iter().enumerate() {
+                        all *= self.trust[i][bin(prob)];
+                        if all < self.opt.bar && i > 0 { break; }
+                        out.push((tok, prob));
+                        if self.near.on {
+                            let more: Vec<u32> = std::iter::once(input).chain(out.iter().map(|x| x.0)).collect();
+                            self.soon(&more);
+                        }
+                        if all < self.opt.bar * 1.6 { break; }
+                    }
+                    out
+                };
                 let gid = self.sc.token + 64;
                 unsafe {
                     let h = self.h_ids.add(self.ids_at);
