@@ -4,9 +4,10 @@
 // 1. Online logistic acceptance calibration (vLLM PR #52228):
 //    logit(p_i) = w * logit(q_max_i) + b_i, updated strictly conditionally on
 //    reaching position i (i <= accepted) via damped diagonal Newton/IRLS.
-// 2. Steady-cost + EMA latency surface (vLLM cost_surface.py, Muse Pace,
-//    buun-llama-cpp speculative-dflash-adaptive.h): picks verify length k*
-//    maximizing (1 + sum_{j<k} S_j) / (T_draft(d) + T_pass(1 + k)).
+// 2. Steady-cost + concave MoE latency surface (vLLM cost_surface.py, Muse Pace,
+//    buun-llama-cpp speculative-dflash-adaptive.h): fits a + b*(n-1) + c*sqrt(n-1)
+//    and picks verify length k* maximizing the global Dinkelbach objective
+//    (1 + sum_{j<k} S_j) - rho * T_pass(1 + k).
 // 3. Causal draft-block length adaptation, upward saturation probing, and
 //    pre-gate exponential backoff (buun-llama-cpp, SGLang #23705 / #23994).
 // 4. Cross-slot global top-B survival allocation (vLLM Adaptive Verification).
@@ -180,56 +181,96 @@ impl CostModel {
         }
     }
 
-    /// Weighted non-decreasing linear fit `a + b * (n - 1)` over observed shapes,
-    /// regularized with a weak Bayesian slope prior so early noisy samples never collapse `b -> 0`.
-    fn linear_pass_fit(&self) -> Option<(f32, f32)> {
-        let (mut sw, mut sx, mut sy, mut sxx, mut sxy) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-        let mut count = 0usize;
-        let mut only = (0usize, 0.0f32);
+    /// Regularized concave fit `a + b*(n-1) + c*sqrt(n-1)` over observed shapes
+    /// when >= 3 distinct widths exist (b, c >= 0), falling back to the
+    /// regularized affine fit `a + b*(n-1)` otherwise.
+    fn concave_pass_fit(&self) -> Option<(f32, f32, f32)> {
+        let mut pts: Vec<(f64, f64, f64)> = Vec::new(); // (x = n-1, y = ms, w)
         for n in 1..self.pass_ms.len() {
             let s = self.pass_seen[n];
-            if s == 0 {
-                continue;
+            if s > 0 {
+                pts.push(((n - 1) as f64, self.pass_ms[n] as f64, (s.min(20) as f64).sqrt()));
             }
-            count += 1;
-            only = (n, self.pass_ms[n]);
-            let w = (s.min(20) as f64).sqrt();
-            let x = (n - 1) as f64;
-            let y = self.pass_ms[n] as f64;
+        }
+        if pts.is_empty() {
+            return None;
+        }
+        let r = self.default_slope_ratio as f64;
+        if pts.len() == 1 {
+            let (x, y, _) = pts[0];
+            let t1 = (y / (1.0 + r * x)).max(1e-4);
+            return Some((t1 as f32, (t1 * r) as f32, 0.0));
+        }
+        let (mut sw, mut sx, mut sy, mut sxx, mut sxy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for &(x, y, w) in &pts {
             sw += w;
             sx += w * x;
             sy += w * y;
             sxx += w * x * x;
             sxy += w * x * y;
         }
-        if count == 0 {
-            return None;
-        }
-        let r = self.default_slope_ratio as f64;
-        if count == 1 {
-            let t1 = (only.1 as f64 / (1.0 + r * (only.0 - 1) as f64)).max(1e-4);
-            return Some((t1 as f32, (t1 * r) as f32));
-        }
         let mean_x = sx / sw;
         let mean_y = sy / sw;
         let t1_prior = (mean_y / (1.0 + r * mean_x)).max(1e-4);
-        let b_prior = t1_prior * r;
+        let b_prior_aff = t1_prior * r;
         let prior_w = 6.0;
-        let sxx_c = (sxx - sx * sx / sw).max(0.0);
-        let sxy_c = sxy - sx * sy / sw;
-        let b = ((sxy_c + prior_w * b_prior) / (sxx_c + prior_w)).max(0.0);
-        let a = (mean_y - b * mean_x).max(1e-4);
-        Some((a as f32, b as f32))
+        if pts.len() < 3 {
+            let sxx_c = (sxx - sx * sx / sw).max(0.0);
+            let sxy_c = sxy - sx * sy / sw;
+            let b = ((sxy_c + prior_w * b_prior_aff) / (sxx_c + prior_w)).max(0.0);
+            let a = (mean_y - b * mean_x).max(1e-4);
+            return Some((a as f32, b as f32, 0.0));
+        }
+        // Centered 2x2 ridge regression on (x, s = sqrt(x)):
+        // y - mean_y ~ b*(x - mean_x) + c*(s - mean_s), with prior split 60/40 toward concave for MoE.
+        let (b_p, c_p) = if r >= 0.08 { (b_prior_aff * 0.6, b_prior_aff * 0.6) } else { (b_prior_aff, 0.0) };
+        let mean_s = pts.iter().map(|&(x, _, w)| w * x.sqrt()).sum::<f64>() / sw;
+        let (mut m00, mut m01, mut m11, mut rhs0, mut rhs1) = (prior_w, 0.0, prior_w, prior_w * b_p, prior_w * c_p);
+        for &(x, y, w) in &pts {
+            let dx = x - mean_x;
+            let ds = x.sqrt() - mean_s;
+            let dy = y - mean_y;
+            m00 += w * dx * dx;
+            m01 += w * dx * ds;
+            m11 += w * ds * ds;
+            rhs0 += w * dx * dy;
+            rhs1 += w * ds * dy;
+        }
+        let solve_b = || ((rhs0 - prior_w * b_p + prior_w * b_prior_aff) / m00.max(1e-9)).max(0.0);
+        let solve_c = || (rhs1 / m11.max(1e-9)).max(0.0);
+        let det = m00 * m11 - m01 * m01;
+        let (mut b, mut c) = if det.abs() > 1e-12 {
+            ((m11 * rhs0 - m01 * rhs1) / det, (-m01 * rhs0 + m00 * rhs1) / det)
+        } else {
+            (solve_b(), 0.0)
+        };
+        if b < 0.0 && c < 0.0 {
+            b = 0.0;
+            c = 0.0;
+        } else if b < 0.0 {
+            b = 0.0;
+            c = solve_c();
+        } else if c < 0.0 {
+            c = 0.0;
+            b = solve_b();
+        }
+        let a = (mean_y - b * mean_x - c * mean_s).max(1e-4);
+        Some((a as f32, b as f32, c as f32))
+    }
+
+    #[cfg(test)]
+    fn linear_pass_fit(&self) -> Option<(f32, f32)> {
+        let (a, b, _) = self.concave_pass_fit()?;
+        Some((a, b))
     }
 
     pub fn est_pass_ms(&self, n: usize) -> f32 {
         let n = n.clamp(1, self.pass_ms.len() - 1);
-        let Some((a, b)) = self.linear_pass_fit() else {
+        let Some((a, b, c)) = self.concave_pass_fit() else {
             return 1.0 + self.default_slope_ratio * (n - 1) as f32;
         };
-        // Use the regularized affine fit `a + b * (n - 1)` directly so noisy
-        // per-width cache warmth cannot create fake zero-cost plateaus.
-        (a + b * (n - 1) as f32).max(1e-4)
+        let x = (n - 1) as f32;
+        (a + b * x + c * x.sqrt()).max(1e-4)
     }
 
     pub fn est_draft_ms(&self, d: usize) -> f32 {
@@ -253,28 +294,30 @@ impl CostModel {
         }
     }
 
-    /// Selects verify depth `k` maximizing expected accepted tokens per ms:
-    ///   (1 + sum_{j<k} survivals[j]) / (T_draft(draft_k) + T_pass(1 + k))
-    /// Prefers smaller `k` unless a wider `k` beats the incumbent by >= 0.5%.
-    pub fn best_verify_len(&self, survivals: &[f32], draft_k: usize, allow_zero: bool) -> (usize, f32) {
-        let draft_cost = self.est_draft_ms(draft_k);
+    /// Selects verify depth `k` maximizing the global Dinkelbach surrogate:
+    ///   (1 + sum_{j<k} survivals[j]) - rho * T_pass(1 + k)
+    /// where `rho` is the running global throughput (tok/ms). Prefers smaller `k`
+    /// unless a wider `k` beats the incumbent by >= 0.5% of its pass cost.
+    pub fn best_verify_len(&self, survivals: &[f32], rho: f32, allow_zero: bool) -> (usize, f32) {
+        let rho = if rho.is_finite() && rho > 0.0 { rho } else { 1.0 / self.est_pass_ms(1) };
         let start = if allow_zero { 0 } else { 1.min(survivals.len()) };
         let mut prefix_sum = 0.0f32;
         for &s in &survivals[..start] {
             prefix_sum += s;
         }
         let mut best_k = start;
-        let mut best_tps = (1.0 + prefix_sum) / (draft_cost + self.est_pass_ms(1 + start));
+        let mut best_gain = (1.0 + prefix_sum) - rho * self.est_pass_ms(1 + start);
         for (idx, &s) in survivals.iter().enumerate().skip(start) {
             let k = idx + 1;
             prefix_sum += s;
-            let tps = (1.0 + prefix_sum) / (draft_cost + self.est_pass_ms(1 + k));
-            if tps > best_tps * HYSTERESIS {
+            let pass_ms = self.est_pass_ms(1 + k);
+            let gain = (1.0 + prefix_sum) - rho * pass_ms;
+            if gain > best_gain + (HYSTERESIS - 1.0) * rho * pass_ms {
                 best_k = k;
-                best_tps = tps;
+                best_gain = gain;
             }
         }
-        (best_k, best_tps)
+        (best_k, best_gain)
     }
 }
 
@@ -291,8 +334,11 @@ pub struct Adaptive {
     empty_streak: u32,
     skip_left: u32,
     last_draft_n: usize,
+    last_draft_ms: f32,
     last_verify_k: usize,
     last_tail_s: f32,
+    rho: f32,
+    rho_obs: u32,
 }
 
 impl Adaptive {
@@ -309,8 +355,20 @@ impl Adaptive {
             empty_streak: 0,
             skip_left: 0,
             last_draft_n: max_cap,
+            last_draft_ms: 0.0,
             last_verify_k: max_cap,
             last_tail_s: 0.0,
+            rho: 0.0,
+            rho_obs: 0,
+        }
+    }
+
+    #[inline]
+    pub fn rho(&self) -> f32 {
+        if self.rho_obs >= 4 && self.rho > 0.0 {
+            self.rho
+        } else {
+            1.0 / self.cost.est_pass_ms(1)
         }
     }
 
@@ -352,20 +410,32 @@ impl Adaptive {
     pub fn select_verify(&mut self, raw_probs: &[f32], draft_n: usize, draft_ms: f32, allow_zero: bool) -> usize {
         self.cost.observe_draft(draft_n, draft_ms);
         let survivals = self.est.survivals(raw_probs);
-        let (k_star, _) = self.cost.best_verify_len(&survivals, draft_n, allow_zero);
+        let (k_star, _) = self.cost.best_verify_len(&survivals, self.rho(), allow_zero);
         self.last_draft_n = draft_n;
+        self.last_draft_ms = if draft_ms.is_finite() && draft_ms > 0.0 && draft_ms < 500.0 { draft_ms } else { 0.0 };
         self.last_verify_k = k_star;
         self.last_tail_s = survivals.last().copied().unwrap_or(0.0);
         k_star
     }
 
     /// Records the outcome of a verified draft pass and updates calibration,
-    /// backoff state, and causal `draft_cap`.
+    /// global throughput `rho`, backoff state, and causal `draft_cap`.
     pub fn observe_verify(&mut self, raw_probs: &[f32], used: usize, pass_ms: f32, is_causal: bool, ceiling: usize) {
         let n = 1 + raw_probs.len();
         let accepted = used.saturating_sub(1);
         self.cost.observe_pass(n, pass_ms);
         self.est.observe(raw_probs, accepted);
+        let total_ms = self.last_draft_ms + pass_ms;
+        self.last_draft_ms = 0.0;
+        if used > 0 && total_ms.is_finite() && total_ms > 0.0 && total_ms < 500.0 {
+            let sample = used as f32 / total_ms;
+            if self.rho_obs == 0 {
+                self.rho = sample;
+            } else {
+                self.rho += 0.05 * (sample.clamp(self.rho * 0.5, self.rho * 2.0) - self.rho);
+            }
+            self.rho_obs = self.rho_obs.saturating_add(1);
+        }
 
         if raw_probs.is_empty() {
             self.empty_streak = self.empty_streak.saturating_add(1).min(5);
@@ -424,8 +494,9 @@ impl Adaptive {
             .map(|d| format!("{:.2}", self.cost.est_draft_ms(d)))
             .collect();
         format!(
-            "{} cap={}/{} pass=[{}] draft=[{}]",
+            "{} rho={:.3} cap={}/{} pass=[{}] draft=[{}]",
             self.est.summary(k),
+            self.rho(),
             self.draft_cap,
             self.max_cap,
             pass.join(" "),
@@ -544,10 +615,43 @@ mod tests {
         moe.observe_draft(5, 1.5);
         dense.observe_draft(5, 1.5);
         let surv = [0.9, 0.72, 0.36, 0.14, 0.05];
-        let (k_moe, _) = moe.best_verify_len(&surv, 5, true);
-        let (k_dense, _) = dense.best_verify_len(&surv, 5, true);
+        let (k_moe, _) = moe.best_verify_len(&surv, 0.30, true);
+        let (k_dense, _) = dense.best_verify_len(&surv, 0.25, true);
         assert!(k_moe <= 2, "steep MoE should truncate low-survival tail: got {k_moe}");
         assert!(k_dense >= 4, "flat dense should keep extra tail tokens: got {k_dense}");
+    }
+
+    #[test]
+    fn dinkelbach_tightens_cutoff_at_higher_global_throughput() {
+        let mut moe = CostModel::new(true);
+        for k in 1..=6 {
+            let ms = 5.5 + 1.4 * (k - 1) as f32;
+            moe.observe_pass(k, ms);
+            moe.observe_pass(k, ms);
+        }
+        // Tail token has survival 0.30; marginal cost is 1.4 ms.
+        // At rho = 0.18 tok/ms, threshold = 0.252 -> keep.
+        // At rho = 0.26 tok/ms, threshold = 0.364 -> drop.
+        let surv = [0.92, 0.75, 0.55, 0.30, 0.10];
+        let (k_low, _) = moe.best_verify_len(&surv, 0.18, true);
+        let (k_high, _) = moe.best_verify_len(&surv, 0.26, true);
+        assert!(k_high < k_low, "higher rho should tighten verify depth: low={k_low} high={k_high}");
+    }
+
+    #[test]
+    fn concave_fit_captures_sublinear_moe_curve() {
+        let mut c = CostModel::new(true);
+        for n in 1..=6 {
+            let y = 5.0 + 0.6 * (n - 1) as f32 + 1.5 * ((n - 1) as f32).sqrt();
+            for _ in 0..5 {
+                c.observe_pass(n, y);
+            }
+        }
+        let (_, _, cv) = c.concave_pass_fit().unwrap();
+        assert!(cv > 0.2, "concave term should be positive on sublinear curve: {cv}");
+        for n in 2..=6 {
+            assert!(c.est_pass_ms(n) >= c.est_pass_ms(n - 1));
+        }
     }
 
     #[test]

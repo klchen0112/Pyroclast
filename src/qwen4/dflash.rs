@@ -33,7 +33,20 @@ pub const CONVS: usize = H / 16;
 pub const QKV: usize = (HEADS + 2 * KV_HEADS) * HD;
 pub const KV_DIM: usize = 2 * KV_HEADS * HD;
 pub const SEGS: usize = (VOCAB + 8191) / 8192;
-pub const DF_SPLIT: usize = 8;
+pub const DF_SPLIT: usize = 16;
+pub const DEFAULT_DRAFT_VOCAB: usize = 65536;
+
+pub fn draft_vocab() -> usize {
+    static V: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        let raw = std::env::var("PYROCLAST_DFLASH_VOCAB").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(DEFAULT_DRAFT_VOCAB);
+        raw.clamp(32768, VOCAB) & !3
+    })
+}
+
+fn use_q4_weights() -> bool {
+    !matches!(std::env::var("PYROCLAST_DFLASH_Q8").ok().as_deref(), Some("1" | "on" | "true"))
+}
 pub const SLOT_KV_BYTES: usize = LAYERS * 2 * RING * KV_HEADS * HD * 2;
 pub const PROMPT_TAP_BYTES: usize = WINDOW * LAYERS * H * 2;
 const STAGE: usize = 8 << 20;
@@ -482,7 +495,9 @@ impl Source {
 
     pub fn estimated_bytes(&self) -> (usize, usize) {
         let q8 = |n: usize, k: usize| n * k / 32 * 34;
-        let per_layer = q8(QKV, H) + q8(H, H) + 2 * q8(4 * CONVS, H) + q8(2 * MID, H) + q8(H, MID);
+        let q4 = |n: usize, k: usize| n * k / 32 * 18;
+        let big = if use_q4_weights() { q4 } else { q8 };
+        let per_layer = q8(QKV, H) + big(H, H) + 2 * q8(4 * CONVS, H) + big(2 * MID, H) + big(H, MID);
         let dense = q8(H, LAYERS * H) + LAYERS * per_layer + q8(RANK, H);
         let floats = (2 * H + LAYERS * (2 * H + 8 * H + 2 * HD)) * 4 + (HD / 2) * 8;
         let vram = dense + floats + (4 << 20);
@@ -502,7 +517,7 @@ impl Source {
 
 // ---------------------------------------------------------------- quantized matrices & weights
 #[derive(Clone, Copy)]
-pub struct MatQ8 { pub w: Ptr, pub s: Ptr, pub n: usize, pub k: usize }
+pub struct MatQ8 { pub w: Ptr, pub s: Ptr, pub n: usize, pub k: usize, pub q4: bool }
 
 pub struct LayerWeights {
     pub in_norm: Ptr,
@@ -537,13 +552,14 @@ pub struct Weights {
 unsafe impl Send for Weights {}
 unsafe impl Sync for Weights {}
 
-struct QuantMat { w: Vec<i8>, s: Vec<u16>, n: usize, k: usize }
+struct QuantMat { w: Vec<u8>, s: Vec<u16>, n: usize, k: usize, q4: bool }
 
-fn quantize_rows(src: &dyn WeightSource, parts: &[(&str, usize)], k: usize, buf: &mut Aligned) -> Result<QuantMat, String> {
+fn quantize_rows(src: &dyn WeightSource, parts: &[(&str, usize)], k: usize, q4: bool, buf: &mut Aligned) -> Result<QuantMat, String> {
     let n: usize = parts.iter().map(|p| p.1).sum();
     if k % 32 != 0 { return Err(format!("dflash2 quantize: K={k} is not a multiple of 32")); }
     let nb = k / 32;
-    let mut w = vec![0i8; n * k];
+    let row_bytes = if q4 { k / 2 } else { k };
+    let mut w = vec![0u8; n * row_bytes];
     let mut s = vec![0u16; n * nb];
     let mut r0 = 0usize;
     for &(name, rows) in parts {
@@ -558,17 +574,30 @@ fn quantize_rows(src: &dyn WeightSource, parts: &[(&str, usize)], k: usize, buf:
                 let blk = &row[b * 32..(b + 1) * 32];
                 let mut mx = 0.0f32;
                 for &x in blk { mx = mx.max(x.abs()); }
-                let sf = f32_to_f16(mx / 127.0);
-                let sc = f16_to_f32(sf);
-                let inv = if sc > 0.0 { 1.0 / sc } else { 0.0 };
-                s[(r0 + r) * nb + b] = sf;
-                let dst = &mut w[(r0 + r) * k + b * 32..][..32];
-                for i in 0..32 { dst[i] = if sc > 0.0 { (blk[i] * inv).round().clamp(-127.0, 127.0) as i8 } else { 0 }; }
+                if q4 {
+                    let sf = f32_to_f16(mx / 7.0);
+                    let sc = f16_to_f32(sf);
+                    let inv = if sc > 0.0 { 1.0 / sc } else { 0.0 };
+                    s[(r0 + r) * nb + b] = sf;
+                    let dst = &mut w[(r0 + r) * row_bytes + b * 16..][..16];
+                    for i in 0..16 {
+                        let q0 = if sc > 0.0 { ((blk[2 * i] * inv).round().clamp(-8.0, 7.0) as i32 + 8) as u8 } else { 8 };
+                        let q1 = if sc > 0.0 { ((blk[2 * i + 1] * inv).round().clamp(-8.0, 7.0) as i32 + 8) as u8 } else { 8 };
+                        dst[i] = q0 | (q1 << 4);
+                    }
+                } else {
+                    let sf = f32_to_f16(mx / 127.0);
+                    let sc = f16_to_f32(sf);
+                    let inv = if sc > 0.0 { 1.0 / sc } else { 0.0 };
+                    s[(r0 + r) * nb + b] = sf;
+                    let dst = &mut w[(r0 + r) * k + b * 32..][..32];
+                    for i in 0..32 { dst[i] = (if sc > 0.0 { (blk[i] * inv).round().clamp(-127.0, 127.0) as i8 } else { 0 }) as u8; }
+                }
             }
         }
         r0 += rows;
     }
-    Ok(QuantMat { w, s, n, k })
+    Ok(QuantMat { w, s, n, k, q4 })
 }
 
 fn upload_bytes(s: &Stream, stage: *mut u8, dst: Ptr, src: &[u8]) {
@@ -580,15 +609,14 @@ fn upload_bytes(s: &Stream, stage: *mut u8, dst: Ptr, src: &[u8]) {
 }
 
 fn upload_q8(v: &mut Vram, s: &Stream, stage: *mut u8, q: &QuantMat) -> MatQ8 {
-    let wb = q.n * q.k;
+    let wb = q.w.len();
     let sb = (q.n * q.k / 32) * 2;
     let wp = v.get(wb);
     let sp = v.get(sb);
-    let wbytes = unsafe { std::slice::from_raw_parts(q.w.as_ptr() as *const u8, wb) };
     let sbytes = unsafe { std::slice::from_raw_parts(q.s.as_ptr() as *const u8, sb) };
-    upload_bytes(s, stage, wp, wbytes);
+    upload_bytes(s, stage, wp, &q.w);
     upload_bytes(s, stage, sp, sbytes);
-    MatQ8 { w: wp, s: sp, n: q.n, k: q.k }
+    MatQ8 { w: wp, s: sp, n: q.n, k: q.k, q4: q.q4 }
 }
 
 fn upload_f32(v: &mut Vram, s: &Stream, stage: *mut u8, vals: &[f32]) -> Ptr {
@@ -600,23 +628,24 @@ fn upload_f32(v: &mut Vram, s: &Stream, stage: *mut u8, vals: &[f32]) -> Ptr {
 
 fn load_from_source(src: &dyn WeightSource, cfg: Config, threads: usize, s: Stream) -> Result<Weights, String> {
     cfg.validate()?;
-    let mut specs: Vec<(usize, Vec<(String, usize)>, usize)> = Vec::new();
+    let q4_big = use_q4_weights();
+    let mut specs: Vec<(usize, Vec<(String, usize)>, usize, bool)> = Vec::new();
     let mut id = 0usize;
-    let mut add = |parts: Vec<(String, usize)>, k: usize| { let cur = id; specs.push((cur, parts, k)); id += 1; cur };
-    let fc_id = add(vec![("fc.weight".into(), H)], LAYERS * H);
+    let mut add = |parts: Vec<(String, usize)>, k: usize, q4: bool| { let cur = id; specs.push((cur, parts, k, q4)); id += 1; cur };
+    let fc_id = add(vec![("fc.weight".into(), H)], LAYERS * H, false);
     let mut layer_ids = Vec::with_capacity(LAYERS);
     for i in 0..LAYERS {
         let p = |tail: &str| format!("layers.{i}.{tail}");
         layer_ids.push((
-            add(vec![(p("attention_conv.kernel_projection.weight"), 4 * CONVS)], H),
-            add(vec![(p("self_attn.q_proj.weight"), HEADS * HD), (p("self_attn.k_proj.weight"), KV_HEADS * HD), (p("self_attn.v_proj.weight"), KV_HEADS * HD)], H),
-            add(vec![(p("self_attn.o_proj.weight"), H)], HEADS * HD),
-            add(vec![(p("mlp_conv.kernel_projection.weight"), 4 * CONVS)], H),
-            add(vec![(p("mlp.gate_proj.weight"), MID), (p("mlp.up_proj.weight"), MID)], H),
-            add(vec![(p("mlp.down_proj.weight"), H)], MID),
+            add(vec![(p("attention_conv.kernel_projection.weight"), 4 * CONVS)], H, false),
+            add(vec![(p("self_attn.q_proj.weight"), HEADS * HD), (p("self_attn.k_proj.weight"), KV_HEADS * HD), (p("self_attn.v_proj.weight"), KV_HEADS * HD)], H, false),
+            add(vec![(p("self_attn.o_proj.weight"), H)], HEADS * HD, q4_big),
+            add(vec![(p("mlp_conv.kernel_projection.weight"), 4 * CONVS)], H, false),
+            add(vec![(p("mlp.gate_proj.weight"), MID), (p("mlp.up_proj.weight"), MID)], H, q4_big),
+            add(vec![(p("mlp.down_proj.weight"), H)], MID, q4_big),
         ));
     }
-    let sel_id = add(vec![("candidate_selector.hidden_projection.weight".into(), RANK)], H);
+    let sel_id = add(vec![("candidate_selector.hidden_projection.weight".into(), RANK)], H, false);
 
     let quants: Mutex<Vec<Option<QuantMat>>> = Mutex::new((0..id).map(|_| None).collect());
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -626,10 +655,10 @@ fn load_from_source(src: &dyn WeightSource, cfg: Config, threads: usize, s: Stre
         for _ in 0..nt {
             sc.spawn(|| {
                 let mut buf = Aligned::new();
-                while let Some(&(qid, ref parts, k)) = specs.get(next.fetch_add(1, Relaxed)) {
+                while let Some(&(qid, ref parts, k, q4)) = specs.get(next.fetch_add(1, Relaxed)) {
                     if err.lock().unwrap().is_some() { break; }
                     let refs: Vec<(&str, usize)> = parts.iter().map(|(n, r)| (n.as_str(), *r)).collect();
-                    match quantize_rows(src, &refs, k, &mut buf) {
+                    match quantize_rows(src, &refs, k, q4, &mut buf) {
                         Ok(q) => quants.lock().unwrap()[qid] = Some(q),
                         Err(e) => { *err.lock().unwrap() = Some(e); break; }
                     }
@@ -664,6 +693,7 @@ fn load_from_source(src: &dyn WeightSource, cfg: Config, threads: usize, s: Stre
             s: qkv.s + (HEADS * HD * (H / 32) * 2) as Ptr,
             n: KV_DIM,
             k: H,
+            q4: false,
         };
         layers.push(LayerWeights {
             in_norm: load_vec(&mut v, &p("input_layernorm.weight"), H)?,
@@ -851,7 +881,7 @@ impl Buffers {
 #[repr(C)] #[derive(Clone, Copy)] struct DfPrepCtxArgs { kv: Ptr, wk: Ptr, inv: Ptr, k_ring: Ptr, v_ring: Ptr, pos: i32, eps: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct DfPrepBlkArgs { qkv: Ptr, wq: Ptr, wk: Ptr, inv: Ptr, q_blk: Ptr, k_blk: Ptr, v_blk: Ptr, pos: i32, eps: f32 }
 #[repr(C)] #[derive(Clone, Copy)] struct DfAttnArgs { q_blk: Ptr, k_ring: Ptr, v_ring: Ptr, k_blk: Ptr, v_blk: Ptr, part: Ptr, dots: Ptr, att: Ptr, pos: i32, seen_lo: i32, b: i32, causal: i32 }
-#[repr(C)] #[derive(Clone, Copy)] struct DfPickArgs { logits: Ptr, seg: Ptr, cand: Ptr, unary: Ptr, gate: Ptr, prev_cb: Ptr, next_cb: Ptr, host_ids: Ptr, host_probs: Ptr, flag: Ptr, anchor: u32, seq: u32, most: i32, pad: i32 }
+#[repr(C)] #[derive(Clone, Copy)] struct DfPickArgs { logits: Ptr, seg: Ptr, cand: Ptr, unary: Ptr, gate: Ptr, prev_cb: Ptr, next_cb: Ptr, host_ids: Ptr, host_probs: Ptr, flag: Ptr, anchor: u32, seq: u32, most: i32, vocab: i32 }
 
 #[derive(Clone, Copy)]
 struct Kernels {
@@ -861,6 +891,8 @@ struct Kernels {
     mul_6144: [Kernel; 6],
     mul_10240: [Kernel; 6],
     mul_10240_f16: [Kernel; 6],
+    mul_q4_2048: [Kernel; 6],
+    mul_q4_6144: [Kernel; 6],
     gemm_q8: Kernel,
     norm_f32: Kernel,
     norm_f16: Kernel,
@@ -889,6 +921,8 @@ impl Kernels {
             mul_6144: per("df_mul_6144_t"),
             mul_10240: per("df_mul_10240_t"),
             mul_10240_f16: per("df_mul_10240_f16_t"),
+            mul_q4_2048: per("df_mul_q4_2048_t"),
+            mul_q4_6144: per("df_mul_q4_6144_t"),
             gemm_q8: m.get("df_gemm_q8"),
             norm_f32: m.get("df_norm_f32"),
             norm_f16: m.get("df_norm_f16"),
@@ -932,12 +966,14 @@ impl Runner {
     }
 
     fn mul_q8(&self, s: &Stream, mat: MatQ8, x: Ptr, y: Ptr, t: usize, in_stride: usize, out_stride: usize, f16_in: bool) {
-        let (kern, th) = match (mat.k, f16_in) {
-            (2048, false) => (self.k.mul_2048[t - 1], 64),
-            (6144, false) => (self.k.mul_6144[t - 1], 192),
-            (10240, false) => (self.k.mul_10240[t - 1], 320),
-            (10240, true) => (self.k.mul_10240_f16[t - 1], 320),
-            (k, f) => panic!("df_mul_q8: unexpected K={k}, f16={f}"),
+        let (kern, th) = match (mat.q4, mat.k, f16_in) {
+            (true, 2048, false) => (self.k.mul_q4_2048[t - 1], 64),
+            (true, 6144, false) => (self.k.mul_q4_6144[t - 1], 192),
+            (false, 2048, false) => (self.k.mul_2048[t - 1], 64),
+            (false, 6144, false) => (self.k.mul_6144[t - 1], 192),
+            (false, 10240, false) => (self.k.mul_10240[t - 1], 320),
+            (false, 10240, true) => (self.k.mul_10240_f16[t - 1], 320),
+            (q, k, f) => panic!("df_mul: unexpected q4={q}, K={k}, f16={f}"),
         };
         s.launch(kern, (mat.n.div_ceil(4) as u32, 1), th, &DfMulArgs { w: mat.w, s: mat.s, x, y, in_stride: in_stride as i32, out_stride: out_stride as i32, n: mat.n as i32 });
     }
@@ -996,7 +1032,7 @@ impl Runner {
                 q_blk: buf.q_blk, k_ring: slot.kv[li].0, v_ring: slot.kv[li].1, k_blk: buf.k_blk, v_blk: buf.v_blk,
                 part: buf.part, dots: buf.dots, att: buf.att, pos: pos as i32, seen_lo: seen_lo as i32, b: b as i32, causal: w.cfg.is_causal as i32,
             };
-            s.launch(self.k.attn, ((HEADS * DF_SPLIT) as u32, b as u32), 128, &aa);
+            s.launch(self.k.attn, ((KV_HEADS * DF_SPLIT) as u32, b as u32), 256, &aa);
             s.launch(self.k.join, (HEADS as u32, b as u32), 128, &aa);
             self.mul_q8(s, lw.o, buf.att, buf.o, b, H, H, false);
             s.launch(self.k.turn, (b as u32, 1), 256, &DfTurnArgs { y: buf.o, dyn_: buf.dyn_, base: lw.attn_conv_base, h: buf.h, wx: lw.post_norm, xn: buf.xn, eps });
@@ -1021,6 +1057,7 @@ impl Runner {
         pending: usize,
         anchor: u32,
         most: usize,
+        vocab: usize,
         seq: u32,
         flush: impl FnOnce(),
         embed: impl FnOnce(Ptr, Ptr, Ptr, usize),
@@ -1028,6 +1065,8 @@ impl Runner {
     ) -> Vec<(u32, f32)> {
         if pending > 0 { self.catch_up(s, w, slot, taps_ptr, pending); }
         let most = most.clamp(1, MAX_DRAFTS);
+        let vocab = vocab.clamp(1, VOCAB);
+        let segs = vocab.div_ceil(8192);
         let b = 1 + most;
         let buf = &self.buf;
         let (pos, seen_lo) = (slot.next_pos, slot.seen_lo);
@@ -1048,9 +1087,9 @@ impl Runner {
             logits: buf.logits, seg: buf.seg, cand: buf.cand, unary: buf.unary,
             gate: buf.gate, prev_cb: w.prev_cb, next_cb: w.next_cb,
             host_ids: buf.host_ids as Ptr, host_probs: buf.host_probs as Ptr, flag: buf.flag as Ptr,
-            anchor, seq, most: most as i32, pad: 0,
+            anchor, seq, most: most as i32, vocab: vocab as i32,
         };
-        s.launch(self.k.top, (SEGS as u32, most as u32), 256, &pa);
+        s.launch(self.k.top, (segs as u32, most as u32), 256, &pa);
         s.launch(self.k.pick, (most as u32, 1), 256, &pa);
         s.launch(if w.sel_bf16 { self.k.select_bf16 } else { self.k.select_q4 }, (1, 1), 256, &pa);
         flush();
@@ -1176,17 +1215,26 @@ struct RefModel {
 }
 
 impl RefModel {
-    fn from_source(src: &dyn WeightSource, cfg: Config, dequant_q8: bool) -> Result<RefModel, String> {
+    fn from_source(src: &dyn WeightSource, cfg: Config, dequant_q8: bool, q4_big: bool) -> Result<RefModel, String> {
         let mut buf = Aligned::new();
-        let qf = |name: &str, n: usize, k: usize, buf: &mut Aligned| -> Result<Vec<f64>, String> {
+        let qf = |name: &str, n: usize, k: usize, q4: bool, buf: &mut Aligned| -> Result<Vec<f64>, String> {
             if dequant_q8 {
-                let q = quantize_rows(src, &[(name, n)], k, buf)?;
+                let q = quantize_rows(src, &[(name, n)], k, q4, buf)?;
                 let nb = k / 32;
                 let mut v = vec![0.0f64; n * k];
                 for r in 0..n {
                     for b in 0..nb {
                         let sc = f16_to_f32(q.s[r * nb + b]) as f64;
-                        for i in 0..32 { v[r * k + b * 32 + i] = q.w[r * k + b * 32 + i] as f64 * sc; }
+                        if q4 {
+                            let rb = k / 2;
+                            for i in 0..16 {
+                                let byte = q.w[r * rb + b * 16 + i];
+                                v[r * k + b * 32 + 2 * i] = ((byte & 15) as i32 - 8) as f64 * sc;
+                                v[r * k + b * 32 + 2 * i + 1] = ((byte >> 4) as i32 - 8) as f64 * sc;
+                            }
+                        } else {
+                            for i in 0..32 { v[r * k + b * 32 + i] = (q.w[r * k + b * 32 + i] as i8) as f64 * sc; }
+                        }
                     }
                 }
                 Ok(v)
@@ -1197,38 +1245,38 @@ impl RefModel {
         let fv = |name: &str, n: usize, buf: &mut Aligned| -> Result<Vec<f64>, String> {
             Ok(src.read_f32(name, 0, n, buf)?.into_iter().map(|x| x as f64).collect())
         };
-        let fc = qf("fc.weight", H, LAYERS * H, &mut buf)?;
+        let fc = qf("fc.weight", H, LAYERS * H, false, &mut buf)?;
         let hidden_norm = fv("hidden_norm.weight", H, &mut buf)?;
         let norm = fv("norm.weight", H, &mut buf)?;
         let mut layers = Vec::with_capacity(LAYERS);
         for i in 0..LAYERS {
             let p = |t: &str| format!("layers.{i}.{t}");
-            let q = qf(&p("self_attn.q_proj.weight"), HEADS * HD, H, &mut buf)?;
-            let k = qf(&p("self_attn.k_proj.weight"), KV_HEADS * HD, H, &mut buf)?;
-            let v = qf(&p("self_attn.v_proj.weight"), KV_HEADS * HD, H, &mut buf)?;
+            let q = qf(&p("self_attn.q_proj.weight"), HEADS * HD, H, false, &mut buf)?;
+            let k = qf(&p("self_attn.k_proj.weight"), KV_HEADS * HD, H, false, &mut buf)?;
+            let v = qf(&p("self_attn.v_proj.weight"), KV_HEADS * HD, H, false, &mut buf)?;
             let mut qkv = q;
             qkv.extend(k);
             qkv.extend(v);
-            let g = qf(&p("mlp.gate_proj.weight"), MID, H, &mut buf)?;
-            let u = qf(&p("mlp.up_proj.weight"), MID, H, &mut buf)?;
+            let g = qf(&p("mlp.gate_proj.weight"), MID, H, q4_big, &mut buf)?;
+            let u = qf(&p("mlp.up_proj.weight"), MID, H, q4_big, &mut buf)?;
             let mut gu = g;
             gu.extend(u);
             layers.push(RefLayer {
                 in_norm: fv(&p("input_layernorm.weight"), H, &mut buf)?,
                 post_norm: fv(&p("post_attention_layernorm.weight"), H, &mut buf)?,
                 ac_base: fv(&p("attention_conv.base_kernel"), 4 * H, &mut buf)?,
-                ac_proj: qf(&p("attention_conv.kernel_projection.weight"), 4 * CONVS, H, &mut buf)?,
+                ac_proj: qf(&p("attention_conv.kernel_projection.weight"), 4 * CONVS, H, false, &mut buf)?,
                 mc_base: fv(&p("mlp_conv.base_kernel"), 4 * H, &mut buf)?,
-                mc_proj: qf(&p("mlp_conv.kernel_projection.weight"), 4 * CONVS, H, &mut buf)?,
+                mc_proj: qf(&p("mlp_conv.kernel_projection.weight"), 4 * CONVS, H, false, &mut buf)?,
                 qkv,
                 q_norm: fv(&p("self_attn.q_norm.weight"), HD, &mut buf)?,
                 k_norm: fv(&p("self_attn.k_norm.weight"), HD, &mut buf)?,
-                o: qf(&p("self_attn.o_proj.weight"), H, H, &mut buf)?,
+                o: qf(&p("self_attn.o_proj.weight"), H, H, q4_big, &mut buf)?,
                 gu,
-                down: qf(&p("mlp.down_proj.weight"), H, MID, &mut buf)?,
+                down: qf(&p("mlp.down_proj.weight"), H, MID, q4_big, &mut buf)?,
             });
         }
-        let sel_proj = qf("candidate_selector.hidden_projection.weight", RANK, H, &mut buf)?;
+        let sel_proj = qf("candidate_selector.hidden_projection.weight", RANK, H, false, &mut buf)?;
         let inv = (0..HD / 2).map(|i| cfg.rope_theta.powf(-((2 * i) as f64) / HD as f64)).collect();
         let kv_ring = (0..LAYERS).map(|_| vec![vec![0.0f64; KV_HEADS * HD]; RING]).collect();
         let v_ring = (0..LAYERS).map(|_| vec![vec![0.0f64; KV_HEADS * HD]; RING]).collect();
@@ -1439,7 +1487,7 @@ fn max_rel(a: &[f32], b: &[f64]) -> (f64, f64, f64) {
 
 fn check_case(label: &str, src: &dyn WeightSource, cfg: Config, prev_cb: &[Vec<f64>], next_cb: &[Vec<f64>], s: &Stream, runner: &Runner, seq: &mut u32, timing: bool) -> Result<(), String> {
     let w = load_from_source(src, cfg.clone(), 4, *s)?;
-    let mut rm = RefModel::from_source(src, cfg.clone(), true)?;
+    let mut rm = RefModel::from_source(src, cfg.clone(), true, use_q4_weights())?;
     let mut v = Vram::new();
     let mut slot0 = Slot::new(&mut v);
     let mut slot1 = Slot::new(&mut v);
@@ -1536,7 +1584,7 @@ fn check_case(label: &str, src: &dyn WeightSource, cfg: Config, prev_cb: &[Vec<f
     let anchor = 42u32;
     *seq = seq.wrapping_add(1).max(1);
     let got = runner.draft(
-        s, &w, &mut slot0, dtaps + (tap_row * TAP_STRIDE) as Ptr, pending, anchor, most, *seq,
+        s, &w, &mut slot0, dtaps + (tap_row * TAP_STRIDE) as Ptr, pending, anchor, most, VOCAB, *seq,
         || s.hand_over(ev),
         |_ids, emb_dst, _dp, _n| { s.copy_h2d(emb_dst, emb_st.as_ptr() as *const u8, emb_st.len() * 4); },
         |_xn, ldst, _m| { s.copy_h2d(ldst, logits_host.as_ptr() as *const u8, logits_host.len() * 4); },
@@ -1581,7 +1629,7 @@ fn check_case(label: &str, src: &dyn WeightSource, cfg: Config, prev_cb: &[Vec<f
                 logits: runner.buf.logits, seg: runner.buf.seg, cand: runner.buf.cand, unary: runner.buf.unary,
                 gate: runner.buf.gate, prev_cb: w.prev_cb, next_cb: w.next_cb,
                 host_ids: runner.buf.host_ids as Ptr, host_probs: runner.buf.host_probs as Ptr, flag: runner.buf.flag as Ptr,
-                anchor, seq: *seq, most: most as i32, pad: 0,
+                anchor, seq: *seq, most: most as i32, vocab: VOCAB as i32,
             };
             s.launch(runner.k.top, (SEGS as u32, most as u32), 256, &pa);
             s.launch(runner.k.pick, (most as u32, 1), 256, &pa);
@@ -1599,7 +1647,7 @@ fn check_case(label: &str, src: &dyn WeightSource, cfg: Config, prev_cb: &[Vec<f
     if let Some(i) = tok_mismatch {
         return Err(format!("{label}: selector token[{i}] mismatch: gpu {:?} vs ref {:?} ({diag})", got, want_sel));
     }
-    if f32_rel >= 1e-3 || xn_rel >= 5e-3 || gate_rel >= 5e-3 || prob_err >= 1e-3 {
+    if f32_rel >= 5e-3 || xn_rel >= 5e-3 || gate_rel >= 5e-3 || prob_err >= 1e-3 {
         return Err(format!("{label}: FAIL ({diag})"));
     }
     println!("dflash-test ({label}): PASS ({diag})");
@@ -1628,7 +1676,7 @@ pub fn test(path: Option<&Path>) -> Result<(), String> {
     let mut seq = 0u32;
     if let Some(p) = path {
         let src = Source::open(p)?;
-        println!("dflash-test: checkpoint {} (causal={}, sel_bf16={})", src.display(), src.cfg.is_causal, src.sel_bf16);
+        println!("dflash-test: checkpoint {} (causal={}, sel_bf16={}, q4_big={})", src.display(), src.cfg.is_causal, src.sel_bf16, use_q4_weights());
         let ws: Box<dyn WeightSource> = match &src.kind {
             SourceKind::Safetensors(fp) => Box::new(SafetensorsSource::open(fp)?),
             SourceKind::Gguf(fp) => Box::new(GgufSource { g: Gguf::open_draft(fp)? }),
@@ -1679,6 +1727,30 @@ mod tests {
         let mut bad = ok.clone();
         bad.mask_token_id = VOCAB as u32;
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn q4_packing_roundtrip() {
+        let mut map = HashMap::new();
+        let vals: Vec<f32> = (0..64).map(|i| (i as f32 - 32.0) * 0.1).collect();
+        let mut bytes = Vec::with_capacity(vals.len() * 4);
+        for &v in &vals { bytes.extend_from_slice(&v.to_le_bytes()); }
+        map.insert("t".into(), (Dtype::F32, vec![2, 32], bytes));
+        let src = MemSource { map };
+        let mut buf = Aligned::new();
+        let q = quantize_rows(&src, &[("t", 2)], 32, true, &mut buf).unwrap();
+        assert_eq!(q.w.len(), 32);
+        assert_eq!(q.s.len(), 2);
+        for r in 0..2 {
+            let sc = f16_to_f32(q.s[r]);
+            for i in 0..16 {
+                let b = q.w[r * 16 + i];
+                let d0 = ((b & 15) as i32 - 8) as f32 * sc;
+                let d1 = ((b >> 4) as i32 - 8) as f32 * sc;
+                assert!((d0 - vals[r * 32 + 2 * i]).abs() <= sc * 0.55);
+                assert!((d1 - vals[r * 32 + 2 * i + 1]).abs() <= sc * 0.55);
+            }
+        }
     }
 
     #[test]

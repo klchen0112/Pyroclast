@@ -2054,7 +2054,7 @@ impl Engine {
             assert!(m.k == H || m.k == AH * 256);
             let (k, th) = if m.k == H { (self.kt.d_mulk_2048, HG) } else { (self.kt.d_mulk_4096, G_OUT) };
             // the draft head takes the first rows of the output head: where the parts of a matrix are depends on all of its rows
-            let all = if m.k == H && m.n == SHORT { VOCAB } else { m.n };
+            let all = if m.k == H && m.n < VOCAB { VOCAB } else { m.n };
             return self.main.launch(k[t - 1], (groups(m.n, 4), 1), th, &MulK { w: m.w, x, y, rows: stride as i32, n: all as i32, fmt: m.fmt() });
         }
         let (k, th) = if m.k6 { (self.kt.d_head6, HG) } else if m.k == H { (if m.q8() { self.kt.d_head } else { self.kt.d_mul_2048 }, HG) } else if m.k == AH * 256 { (if m.q8() { self.kt.d_mulq_4096 } else { self.kt.d_mul_4096 }, G_OUT) } else {
@@ -2575,6 +2575,7 @@ impl Engine {
                 let df = self.near.dflash.as_ref().unwrap();
                 let max_most = most.min(super::dflash::MAX_DRAFTS);
                 let draft_n = if self.opt.adaptive { self.adaptive.draft_len(max_most, w.cfg.is_causal) } else { max_most };
+                let dv = super::dflash::draft_vocab();
                 self.near.dflash_seq = self.near.dflash_seq.wrapping_add(1).max(1);
                 let seq = self.near.dflash_seq;
                 let pending = self.last_n;
@@ -2583,13 +2584,13 @@ impl Engine {
                 let mut slot = self.small.dflash_slot;
                 let t_draft = Instant::now();
                 let raw = df.draft(
-                    &main, w, &mut slot, taps, pending, input, draft_n, seq,
+                    &main, w, &mut slot, taps, pending, input, draft_n, dv, seq,
                     || main.hand_over(ev7),
                     |ids_dev, emb_st, dummy_past, b| {
                         main.launch(k.d_embed, (b as u32, 1), (H / 32) as u32, &Embed { table: m.embed_dev, ids: ids_dev, st: emb_st, past: dummy_past });
                     },
                     |pred_xn, logits_dst, n| {
-                        self.gemv_to(&m.head, pred_xn, logits_dst, n, LOGITS);
+                        self.gemv_to(&Mat { n: dv, ..m.head }, pred_xn, logits_dst, n, LOGITS);
                     },
                 );
                 let draft_ms = t_draft.elapsed().as_secs_f32() * 1000.0;

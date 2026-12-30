@@ -1330,7 +1330,20 @@ impl Engine {
                 let text = self.look.guess(room); // also judged when not used
                 let at = self.tokens.len() + 1;
                 // A long match in the text beats the draft head; otherwise the draft head guesses, unless it did not pay lately.
-                let copy = !text.is_empty() && room > 0 && self.look.rate[self.look.class] > if m_draft { 0.8 } else { 0.4 };
+                let copy = !text.is_empty() && room > 0 && {
+                    let r = self.look.rate[self.look.class];
+                    if r > if m_draft { 0.8 } else { 0.4 } {
+                        true
+                    } else if self.opt.adaptive && m_draft && r >= 0.55 {
+                        let mut e_copy = 1.0f32;
+                        let mut s = 1.0f32;
+                        for _ in 0..text.len() { s *= r; e_copy += s; }
+                        let tps_copy = e_copy / self.adaptive.cost.est_pass_ms(1 + text.len());
+                        tps_copy >= self.adaptive.rho() * 1.02
+                    } else {
+                        false
+                    }
+                };
                 if copy || (m_draft && self.draft_ready() && room > 0 && self.rest == 0 && !(self.opt.adaptive && self.adaptive.should_skip_draft())) {
                     self.soon(&[input]);
                     let draft_ceil = room.min(self.opt.guess).min(DRAFTS);
