@@ -1,0 +1,103 @@
+warning: field `0` is never read
+   --> src/nemochonk/any.rs:172:55
+    |
+172 |     #[repr(align(4096))] #[derive(Clone)] struct Page([u8; 4096]);
+    |                                                  ---- ^^^^^^^^^^
+    |                                                  |
+    |                                                  field in this struct
+    |
+    = help: consider removing this field
+    = note: `Page` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+   --> src/nemochonk/experts.rs:104:54
+    |
+104 |         #[repr(align(64))] #[derive(Clone)] struct A([u8; 64]);
+    |                                                    - ^^^^^^^^
+    |                                                    |
+    |                                                    field in this struct
+    |
+    = help: consider removing this field
+    = note: `A` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `0` is never read
+   --> src/nemochonk/experts.rs:121:54
+    |
+121 |         #[repr(align(64))] #[derive(Clone)] struct A([u8; 64]);
+    |                                                    - ^^^^^^^^
+    |                                                    |
+    |                                                    field in this struct
+    |
+    = help: consider removing this field
+    = note: `A` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: associated function `new` is never used
+   --> src/store.rs:116:12
+    |
+110 | impl Store {
+    | ---------- associated function in this implementation
+...
+116 |     pub fn new(slot: usize, places: usize, group: usize, parts: u8, direct: Vec<Ptr>, on_ssd: bool) -> Result<Store, String> {
+    |            ^^^
+
+warning: field `first` is never read
+   --> src/ui/hub.rs:167:112
+    |
+167 | pub struct Plan { pub title: String, pub kind: Kind, pub items: Vec<Item>, roles: Vec<Role>, repo: String, pub first: PathBuf, verd...
+    |            ---- field in this struct                                                                           ^^^^^
+    |
+    = note: `Plan` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: `pyroclast` (bin "pyroclast" test) generated 5 warnings
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.00s
+     Running unittests src/main.rs (/tmp/target-071/release/build/pyroclast/0e48a9c07598ffa3/out/pyroclast-0e48a9c07598ffa3)
+
+running 1 test
+AVX2=true L=768 I=4096 slot=3342336 MANY=64 (214 MB) ROUNDS=5
+
+[1 thread, cold experts from RAM]
+layer1 gemv<24>         min   295.2 med   295.8 us/expert   5.66 GB/s (1671168 B)
+layer1 act (warm, 4096) min    2.96 med    3.05 us/expert
+layer1 layer1(gemv+act) min   278.9 med   295.0 us/expert   5.99 GB/s
+layer1 gemv L3-hot       min   293.9 us/expert   5.69 GB/s if it were RAM
+layer1 gemv L2-hot 128r  min   242.1 us per 4096-row equivalent (7.57 us per 128 rows)
+
+layer2 all 6 pieces, cold experts from RAM (bytes = W2 nibbles for active columns + scales for active blocks)
+pattern      cols blocks      bytes    min us    med us     GB/s   ns/col
+zero            0      0          0       3.5       3.5     0.00      0.0
+1/64           64     64      73728      13.4      13.5     5.52     34.8
+1/16          256    128     196608      27.2      27.7     7.23     17.7
+1/6           683    128     360576      48.5      48.8     7.43     11.8
+1/3          1366    128     622848      83.9      84.4     7.43     10.2
+1/2          2048    128     884736     122.1     122.8     7.25      9.9
+all          4096    128    1671168     228.5     229.3     7.31      9.3
+128c/4b       128      4      52224      10.9      10.9     4.81     14.1
+128c/128b     128    128     147456      24.7      24.8     5.98     32.1
+layer2 fixed: all-zero 3.5 us, scan replica 6x 3.4 us, other fixed 0.2 us
+layer2 same-expert hot: 1/6 45.9 us, all 223.3 us (cold: 48.5 / see table)
+fingerprints gemv b5c9896da785f789 layer2-1/6 0766d298db23e1a3 layer2-all d6e8dffcf1fc97b1
+
+[1 thread, multi-token path: gemm + act + layer2(q outer, token inner), cold experts]
+tokens   gemm us   act us  layer2 us    sum us  expert us   us/token  mid nz%    GB/s
+     1     354.0      3.0       73.8     430.8      384.0      384.0     15.8    5.29
+     2     364.6      5.9       94.7     465.2      508.2      254.1     15.8    4.71
+     3     589.6      8.9      138.1     736.6      759.6      253.2     15.8    3.62
+fingerprints gemm3 a54f33faf3480ba4 expert3 907e04cb0e9c1b5d
+     4     538.9     11.8      183.0     733.7      787.4      196.8     15.8    3.95
+     5     786.2     14.8      228.3    1029.2     1082.2      216.4     15.8    3.21
+     6     686.6     17.7      274.5     978.9     1014.0      169.0     15.8    3.78
+     7     896.2     20.7      314.1    1231.1     1309.4      187.1     15.8    3.20
+     8     820.3     23.7      358.6    1202.5     1253.2      156.6     15.8    3.64
+    16    1415.6     47.3      703.9    2166.8     2271.7      142.0     15.8    3.28
+    32    2566.6     94.6     1394.2    4055.5     4283.8      133.9     15.8    3.08
+
+[8-thread pool, cold experts, us per expert]
+ experts  layer1 us  layer2 us   total us total GB/s   l1 GB/s   l2 GB/s spec MB/e
+       1       55.5       19.6       76.0     26.74     30.13     18.42      2.03
+       3       47.8       15.8       63.7     31.91     34.99     22.86      2.03
+       8       44.0       14.2       58.4     34.80     37.94     25.41      2.03
+test nemochonk::avx2::cold_bench::cold_profile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 11.29s
+

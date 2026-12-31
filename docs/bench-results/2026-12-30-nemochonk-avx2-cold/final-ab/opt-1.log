@@ -1,0 +1,50 @@
+
+running 1 test
+AVX2=true L=768 I=4096 slot=3342336 MANY=64 (214 MB) ROUNDS=5
+
+[1 thread, cold experts from RAM]
+layer1 gemv<24>         min   232.9 med   233.7 us/expert   7.18 GB/s (1671168 B)
+layer1 act (warm, 4096) min    2.57 med    2.58 us/expert
+layer1 layer1(gemv+act) min   234.4 med   236.0 us/expert   7.13 GB/s
+layer1 gemv L3-hot       min   226.5 us/expert   7.38 GB/s if it were RAM
+layer1 gemv L2-hot 128r  min   226.4 us per 4096-row equivalent (7.07 us per 128 rows)
+
+layer2 all 6 pieces, cold experts from RAM (bytes = W2 nibbles for active columns + scales for active blocks)
+pattern      cols blocks      bytes    min us    med us     GB/s   ns/col
+zero            0      0          0       2.4       2.4     0.00      0.0
+1/64           64     64      73728      11.8      11.9     6.24     30.8
+1/16          256    128     196608      24.4      24.5     8.06     15.9
+1/6           683    128     360576      44.5      44.6     8.11     10.9
+1/3          1366    128     622848      77.5      77.8     8.04      9.5
+1/2          2048    128     884736     113.1     113.2     7.82      9.2
+all          4096    128    1671168     208.7     209.7     8.01      8.5
+128c/4b       128      4      52224       9.0       9.1     5.81     11.7
+128c/128b     128    128     147456      19.8      20.0     7.43     25.8
+layer2 fixed: all-zero 2.4 us, scan replica 6x 3.1 us, other fixed -0.7 us
+layer2 same-expert hot: 1/6 42.1 us, all 205.2 us (cold: 44.5 / see table)
+fingerprints gemv b5c9896da785f789 layer2-1/6 0766d298db23e1a3 layer2-all d6e8dffcf1fc97b1
+
+[1 thread, multi-token path: gemm + act + layer2(q outer, token inner), cold experts]
+tokens   gemm us   act us  layer2 us    sum us  expert us   us/token  mid nz%    GB/s
+     1     253.1      2.6       44.6     300.3      317.7      317.7     15.8    6.40
+fingerprints gemm1 f4df4291c9f371b4
+     2     367.7      5.1       89.5     462.3      481.9      240.9     15.8    4.96
+     3     529.1      7.7      132.6     669.4      691.3      230.4     15.8    3.98
+fingerprints gemm3 a54f33faf3480ba4 expert3 907e04cb0e9c1b5d
+     4     536.0     10.3      176.6     722.9      748.0      187.0     15.8    4.16
+     5     710.2     12.8      222.0     945.1      936.9      187.4     15.8    3.71
+     6     675.3     15.4      266.5     957.1      977.5      162.9     15.8    3.92
+     7     845.1     18.0      306.8    1169.8     1168.4      166.9     15.8    3.59
+     8     816.3     20.5      349.8    1186.7     1224.3      153.0     15.8    3.72
+    16    1424.4     41.1      688.9    2154.3     2220.5      138.8     15.8    3.35
+    32    2597.8     82.1     1366.9    4046.8     4210.2      131.6     15.8    3.14
+
+[8-thread pool, cold experts, us per expert]
+ experts  layer1 us  layer2 us   total us total GB/s   l1 GB/s   l2 GB/s spec MB/e
+       1       47.1       16.6       64.7     31.42     35.46     21.76      2.03
+       3       42.1       14.8       57.4     35.40     39.74     24.39      2.03
+       8       39.4       12.9       52.1     38.96     42.46     27.85      2.03
+test nemochonk::avx2::cold_bench::cold_profile ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 10.65s
+

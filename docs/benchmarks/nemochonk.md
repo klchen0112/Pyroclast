@@ -7,7 +7,7 @@ Against [Valinor](https://github.com/chaples55/valinor-llm) 1.1.5, until Decembe
 <a href="../img/nemochonk-wide-dark.svg">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../img/nemochonk-dark.svg">
-  <img src="../img/nemochonk-light.svg" width="880" alt="NemoChonk, Pyroclast against Valinor. All numbers are in the tables below.">
+  <img src="../img/nemochonk-light.svg" width="880" alt="NemoChonk Nano 95B, Pyroclast against Valinor: 224.6 tokens per second writing, 1.46 times as fast; reading 1.64x to 2.21x as fast. All numbers are in the tables of docs/benchmarks.">
 </picture>
 </a>
 
@@ -19,24 +19,24 @@ Against [Valinor](https://github.com/chaples55/valinor-llm) 1.1.5, until Decembe
 
 | Task | Pyroclast | Valinor<br>DFlash2 drafts | Valinor<br>MTP drafts | Speedup<br>over the faster one |
 | --- | ---: | ---: | ---: | ---: |
-| File edit | 240.1 | 157.8 | 129.1 | 1.52x |
-| Math | 233.7 | 165.7 | 133.9 | 1.41x |
-| JSON | 227.3 | 176.2 | 135.7 | 1.29x |
-| Summary | 222.1 | 180.8 | 149.3 | 1.23x |
-| Code | 211.2 | 150.8 | 127.8 | 1.40x |
-| Reasoning | 180.2 | 140.7 | 126.4 | 1.28x |
-| Chat | 174.0 | 121.9 | 111.9 | 1.43x |
-| Prose | 168.6 | 132.8 | 114.5 | 1.27x |
-| **Weighted average** | **205.0** | **153.6** | **129.0** | **1.33x** |
+| File edit | 269.3 | 157.8 | 129.1 | 1.71x |
+| JSON | 246.5 | 176.2 | 135.7 | 1.40x |
+| Math | 245.0 | 165.7 | 133.9 | 1.48x |
+| Summary | 244.0 | 180.8 | 149.3 | 1.35x |
+| Code | 226.8 | 150.8 | 127.8 | 1.50x |
+| Prose | 196.3 | 132.8 | 114.5 | 1.48x |
+| Reasoning | 194.1 | 140.7 | 126.4 | 1.38x |
+| Chat | 185.3 | 121.9 | 111.9 | 1.52x |
+| **Weighted average** | **224.6** | **153.6** | **129.0** | **1.46x** |
 
 **Reading** (prompt tokens per second, median of 8, nothing reused from earlier chats)
 
 | Prompt | Pyroclast | Valinor<br>DFlash2 drafts | Valinor<br>MTP drafts | Speedup<br>over the faster one |
 | --- | ---: | ---: | ---: | ---: |
-| 2K tokens | 4,094 | 2,074 | 2,095 | 1.95x |
-| 8K tokens | 5,205 | 3,103 | 3,250 | 1.60x |
-| 16K tokens | 5,397 | 2,455 | 2,485 | 2.17x |
-| 32K tokens | 5,306 | 2,368 | 2,523 | 2.10x |
+| 2K tokens | 4,485 | 2,074 | 2,095 | 2.14x |
+| 8K tokens | 5,315 | 3,103 | 3,250 | 1.64x |
+| 16K tokens | 5,495 | 2,455 | 2,485 | 2.21x |
+| 32K tokens | 5,404 | 2,368 | 2,523 | 2.14x |
 
 **Time to the first token:** 163 ms against 250 ms (weighted median).
 
@@ -71,7 +71,7 @@ Measured one by one with an early version.
 
 ## Saved runs
 
-[Pyroclast 0.5.12](../bench-results/v0.5.12/README.md) · [0.5.5](../bench-results/v0.5.5/README.md) · [0.5.4](../bench-results/v0.5.4/README.md) · [0.5.2](../bench-results/v0.5.2/README.md) · [0.3.0](../bench-results/v0.3.0/README.md) · [0.2.2](../bench-results/v0.2.2/README.md) · [0.2.0](../bench-results/v0.2.0/README.md) ·
+[Pyroclast 0.6.3](../bench-results/v0.6.3/README.md) · [0.6.25](../bench-results/v0.6.25/README.md) · [0.5.12](../bench-results/v0.5.12/README.md) · [0.5.5](../bench-results/v0.5.5/README.md) · [0.5.4](../bench-results/v0.5.4/README.md) · [0.5.2](../bench-results/v0.5.2/README.md) · [0.3.0](../bench-results/v0.3.0/README.md) · [0.2.2](../bench-results/v0.2.2/README.md) · [0.2.0](../bench-results/v0.2.0/README.md) ·
 [side by side with Valinor](../bench-results/2026-12-25-nemochonk-valinor/README.md) ·
 [with Avalon-TP, its version of 19 December](../bench-results/2026-12-20-betterbench-same-pc/README.md) ·
 [old against new version](../bench-results/2026-12-20-betterbench-faster/README.md) ·

@@ -20,6 +20,13 @@
 #define DEV static __attribute__((device)) __attribute__((always_inline)) inline
 #define LDS __attribute__((shared))
 #define WG(n) __attribute__((amdgpu_flat_work_group_size(n, n)))
+// RDNA 4 (gfx1200, 1201) has 1536 registers per SIMD: with at most 192 a kernel leaves room for eight waves, not seven.
+// Not with -DANY: some of its kernels would spill.
+#if defined(__GFX12__) && !defined(ANY)
+#define W8 __attribute__((amdgpu_waves_per_eu(8, 8)))
+#else
+#define W8
+#endif
 
 typedef unsigned char u8;
 typedef signed char i8;
@@ -137,6 +144,8 @@ typedef f16x16 Operand;
 typedef bf16x16 OperandB;
 DEV int mm_token(int first, int n, int i) { return first + 2 * i + (n >> 4); }
 #if RDNA2
+// The row of `mmul_led`'s first operand that lane n brings: lane i of each eight has the one that component i of the eight's results needs.
+DEV int mm_lead(int n, int) { return 2 * (n & 7) + ((n >> 4) & 1); }
 // The products of 16 token rows with Q operands of weight rows, 16 columns. A lane computes tokens 2i + n / 16, so it needs their
 // rows: lane 2i of each half hands its row to all lanes of its half, once for all Q. Products of f16 are exact in the FP32 sums.
 typedef f16 f16x2s __attribute__((ext_vector_type(2)));
@@ -145,7 +154,83 @@ template <bool BF> DEV f32 dot2(u32 a, u32 b, f32 c) {
     if constexpr (BF) return c + as_f32(a << 16) * as_f32(b << 16) + as_f32(a & 0xFFFF0000u) * as_f32(b & 0xFFFF0000u);
     else return __builtin_amdgcn_fdot2(__builtin_bit_cast(f16x2s, a), __builtin_bit_cast(f16x2s, b), c, false);
 }
+// Copy and product in one instruction: lane I of each eight lends its `t` to the eight. The compiler does not merge the two by itself.
+template <int I> DEV f32 dot2_of(u32 t, u32 w, f32 c) {
+#ifdef __GFX10__
+    __asm__("v_dot2c_f32_f16_dpp %0, %1, %2 dpp8:[%c3,%c3,%c3,%c3,%c3,%c3,%c3,%c3] fi:1" : "+v"(c) : "v"(t), "v"(w), "i"(I));
+#else
+    __asm__("v_dot2acc_f32_f16_dpp %0, %1, %2 dpp8:[%c3,%c3,%c3,%c3,%c3,%c3,%c3,%c3] fi:1" : "+v"(c) : "v"(t), "v"(w), "i"(I));
+#endif
+    return c;
+}
+// Lane I's f32 times this lane's.
+template <int I> DEV f32 fma_of(f32 t, f32 w, f32 c) {
+    __asm__("v_fmac_f32_dpp %0, %1, %2 dpp8:[%c3,%c3,%c3,%c3,%c3,%c3,%c3,%c3] fi:1" : "+v"(c) : "v"(t), "v"(w), "i"(I));
+    return c;
+}
+template <int I = 0> DEV void fmas_of(f32 t, f32 w, f32x8& c) {
+    c[I] = fma_of<I>(t, w, c[I]);
+    if constexpr (I < 7) fmas_of<I + 1>(t, w, c);
+}
+template <int I = 0> DEV void dots_of(u32 t, u32 w, f32x8& c) {
+    c[I] = dot2_of<I>(t, w, c[I]);
+    if constexpr (I < 7) dots_of<I + 1>(t, w, c);
+}
+// The same with four whole numbers of 8 bits each.
+template <int I> DEV i32 dot4_of(u32 t, u32 w, i32 c) {
+#ifdef __GFX10__
+    __asm__("v_dot4c_i32_i8_dpp %0, %1, %2 dpp8:[%c3,%c3,%c3,%c3,%c3,%c3,%c3,%c3] fi:1" : "+v"(c) : "v"(t), "v"(w), "i"(I));
+    return c;
+#else
+    return __builtin_amdgcn_sudot4(true, __builtin_amdgcn_mov_dpp8(t, I * 011111111), true, w, c, false);
+#endif
+}
+template <int I = 0> DEV void dots4_of(u32 t, u32 w, i32 (&c)[8]) {
+    c[I] = dot4_of<I>(t, w, c[I]);
+    if constexpr (I < 7) dots4_of<I + 1>(t, w, c);
+}
+// Rows from the order n & 15 to that of `mm_lead`.
+DEV Row16 lead(Row16 t) {
+    const bool up = (tid() & 16) != 0;
+#pragma unroll
+    for (int k = 0; k < 8; ++k) {
+        const u32 o = xmask<1>(t.w[k]), v = up ? o : t.w[k];
+        t.w[k] = __builtin_amdgcn_permlane16(v, v, 0xECA86420u, 0xECA86420u, true, false);
+    }
+    return t;
+}
+// `mmuls` for rows that lie as `mm_lead` says: nothing has to be copied. The same sums in the same order.
+template <int Q> DEV void mmuls_led(Row16 t, const Row16 (&w)[Q], f32x8 (&c)[Q]) {
+#pragma unroll
+    for (int q = 0; q < Q; ++q)
+#pragma unroll
+        for (int k = 0; k < 8; ++k) dots_of(t.w[k], w[q].w[k], c[q]);
+}
+// Four of `mmul_led`'s results: those of rows 0 .. 7 of 16, or with FROM = 4 those of the others.
+template <int FROM, int I = 0> DEV void dots_of_four(u32 t, u32 w, f32x4& c) {
+    c[I] = dot2_of<FROM + I>(t, w, c[I]);
+    if constexpr (I < 3) dots_of_four<FROM, I + 1>(t, w, c);
+}
+template <int FROM = 0> DEV f32x4 mmul_led(f16x16 t, f16x16 w, f32x4 c) {
+    const Row16 a = __builtin_bit_cast(Row16, t), b = __builtin_bit_cast(Row16, w);
+#pragma unroll
+    for (int k = 0; k < 8; ++k) dots_of_four<FROM>(a.w[k], b.w[k], c);
+    return c;
+}
+// The sum of a lane's own row on top of `c`, and the sums of the rows in the order `mm_lead` as `mmul_led` gives its results.
+DEV f32 row_sum(f16x16 t, f32 c) {
+    const Row16 r = __builtin_bit_cast(Row16, t);
+#pragma unroll
+    for (int k = 0; k < 8; ++k) c = dot2<false>(r.w[k], 0x3C003C00u, c);
+    return c;
+}
+DEV f32x8 of_rows(f32 v) {
+    const u32 u = as_u32(v);
+    return {as_f32(__builtin_amdgcn_mov_dpp8(u, 0)), as_f32(__builtin_amdgcn_mov_dpp8(u, 011111111)), as_f32(__builtin_amdgcn_mov_dpp8(u, 022222222)), as_f32(__builtin_amdgcn_mov_dpp8(u, 033333333)),
+            as_f32(__builtin_amdgcn_mov_dpp8(u, 044444444)), as_f32(__builtin_amdgcn_mov_dpp8(u, 055555555)), as_f32(__builtin_amdgcn_mov_dpp8(u, 066666666)), as_f32(__builtin_amdgcn_mov_dpp8(u, 077777777))};
+}
 template <bool BF, int Q> DEV void mmuls(Row16 t, const Row16 (&w)[Q], f32x8 (&c)[Q]) {
+    if constexpr (!BF) { mmuls_led<Q>(lead(t), w, c); return; }
     const bool up = (tid() & 16) != 0;
 #pragma unroll
     for (int k = 0; k < 8; ++k) { const u32 o = xmask<1>(t.w[k]); t.w[k] = up ? o : t.w[k]; }   // upper half: lane 2i holds row 2i + 1
@@ -169,8 +254,18 @@ template <bool BF> static __attribute__((device)) __attribute__((noinline)) f32x
 }
 DEV f32x8 mmul(f16x16 t, f16x16 w, f32x8 c) { return mmul1<false>(__builtin_bit_cast(Row16, t), __builtin_bit_cast(Row16, w), c); }
 DEV f32x8 mmul_b(bf16x16 t, bf16x16 w, f32x8 c) { return mmul1<true>(__builtin_bit_cast(Row16, t), __builtin_bit_cast(Row16, w), c); }
+DEV f32x8 mmul_led(f16x16 t, f16x16 w, f32x8 c) {
+    const Row16 ws[1] = {__builtin_bit_cast(Row16, w)}; f32x8 cs[1] = {c};
+    mmuls_led<1>(__builtin_bit_cast(Row16, t), ws, cs);
+    return cs[0];
+}
 #else
 DEV f32x8 mmul(f16x16 t, f16x16 w, f32x8 c) { return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(t, w, c); }
 DEV f32x8 mmul_b(bf16x16 t, bf16x16 w, f32x8 c) { return __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32(t, w, c); }
 #endif
+#endif
+#if !RDNA2
+// Words only, no new variables or functions: those alone make RDNA 4's code come out in another order.
+#define mm_lead(l, row) (row)
+#define mmul_led mmul
 #endif

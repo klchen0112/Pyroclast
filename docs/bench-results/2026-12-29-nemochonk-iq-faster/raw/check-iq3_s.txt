@@ -1,0 +1,30 @@
+Pyroclast 0.6.4 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 0.8 GiB of VRAM, reserving 3.00
+  page-locked 0.8 GiB of RAM in 0.1 s
+  weights loaded after 3.1 s (2.85 GiB in VRAM)
+  page-locked 36.6 GiB of RAM in 4.0 s
+  timed: 117.32 us per expert with 1 token, 664.81 with 32
+  ready after 16.1 s: 6646 of 14336 experts in VRAM, context up to 1048576, prompts in chunks of 16384, 101 us per expert over PCIe
+position      1: mean KL 0.000985, worst 0.008729, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+position     60: mean KL 0.000123, worst 0.000706, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+position   1500: mean KL 0.000001, worst 0.000005, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+position   2040: mean KL 0.000001, worst 0.000012, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 2052 positions match a plain sort exactly (from 0 to 2051); scores recomputed on the CPU differ by at most 4.3e-6 (best score 5.00)
+position   2200: mean KL 0.000205, worst 0.002042, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 2212 positions match a plain sort exactly (from 0 to 2211); scores recomputed on the CPU differ by at most 3.8e-6 (best score 4.17)
+position   3000: mean KL 0.000076, worst 0.000893, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 3012 positions match a plain sort exactly (from 0 to 3011); scores recomputed on the CPU differ by at most 4.8e-6 (best score 4.99)
+position   5000: mean KL 0.000000, worst 0.000001, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 5012 positions match a plain sort exactly (from 0 to 5011); scores recomputed on the CPU differ by at most 4.3e-6 (best score 5.26)
+drawing: nucleus: same (193 different tokens), 3 tokens 184 us instead of 546; top 40: same (150 different tokens), 3 tokens 72 us instead of 206; greedy: same (8 different tokens), 3 tokens 10 us instead of 24; all: same (197 different tokens), 3 tokens 25 us instead of 48
+a chat to a file and back: 21100 tokens with 1 checkpoints, 300.4 MiB: every bit is the same, and so are the 100 tokens written from there
+exit 0

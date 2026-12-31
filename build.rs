@@ -12,6 +12,10 @@ mod grids;
 /// 8 GB or more (gfx1030 to 1032). RDNA 2 inside processors is far too slow.
 const CHIPS: [&str; 13] = ["gfx1030", "gfx1031", "gfx1032", "gfx1100", "gfx1101", "gfx1102", "gfx1103", "gfx1150", "gfx1151", "gfx1152", "gfx1153", "gfx1200", "gfx1201"];
 
+/// Every kernel variant, the long ones first, so that the short ones fill the gaps. PYROCLAST_KERNELS builds only the named
+/// ones (for example PYROCLAST_KERNELS=muse); the others are embedded empty and refuse to load at run time.
+const KERNELS: [&str; 22] = ["nemochonk", "nemochonka", "nemochonki", "nemochonkm", "qwen4", "qwen4k", "qwen4k3", "qwen4km", "qwen4n", "qwen4i", "qwen4f", "qwen4a", "qwen4g", "qwen4d", "deepseek", "deepseekm", "muse", "gemma", "gemmax", "gemmad", "gemmadx", "probe"];
+
 /// The third is where AMD's installer for Windows puts it, with the bitcode in amdgcn/bitcode.
 const CLANG: [&str; 5] = ["lib/llvm/bin/clang++.exe", "lib/llvm/bin/clang++", "bin/clang++.exe", "llvm/bin/clang++", "bin/clang++"];
 
@@ -20,6 +24,7 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     for v in ["PYROCLAST_ROCM", "HIP_PATH", "ROCM_PATH"] { println!("cargo:rerun-if-env-changed={v}"); }
     println!("cargo:rerun-if-env-changed=PYROCLAST_CHIPS");
+    println!("cargo:rerun-if-env-changed=PYROCLAST_KERNELS");
     println!("cargo:rerun-if-env-changed=PYROCLAST_CCACHE");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=kernels");
@@ -60,19 +65,37 @@ fn main() {
             runs(&p).then_some(p)
         }
     };
+    let every = || CHIPS.iter().map(|c| c.to_string()).collect::<Vec<_>>();
     let chips: Vec<String> = match std::env::var("PYROCLAST_CHIPS") {
+        Ok(c) if c.trim().eq_ignore_ascii_case("all") => every(),
         Ok(c) => c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
-        Err(_) => CHIPS.iter().filter(|c| !(as_rdna4 || as_rdna2) || c.starts_with("gfx110")).map(|c| c.to_string()).collect(),
+        Err(_) if as_rdna4 || as_rdna2 => CHIPS.iter().filter(|c| c.starts_with("gfx110")).map(|c| c.to_string()).collect(),
+        // For the cards in this PC only: all 13 chips take many times as long. Without one, or for another system, for all.
+        Err(_) => {
+            let here = if std::env::var("HOST") == std::env::var("TARGET") { cards(clang.parent().unwrap()) } else { vec![] };
+            if here.is_empty() { println!("cargo:warning=no supported card found in this PC: building for all {} chips, which takes long. PYROCLAST_CHIPS=gfx1100 (for example) builds for one", CHIPS.len()); every() }
+            else { println!("cargo:warning=building for the card in this PC only: {}. PYROCLAST_CHIPS=all builds for every card", here.join(", ")); here }
+        }
     };
+    println!("cargo:rustc-env=PYROCLAST_ALL_CHIPS={}", CHIPS.join(","));
     if let Some(c) = chips.iter().find(|c| !CHIPS.contains(&c.as_str())) { panic!("PYROCLAST_CHIPS: {c} is not one of {}", CHIPS.join(", ")); }
-    // the long ones first, so that the short ones fill the gaps
-    let jobs: Vec<(&str, &String)> = ["nemochonk", "nemochonka", "nemochonki", "nemochonkm", "qwen4", "qwen4k", "qwen4k3", "qwen4km", "qwen4n", "qwen4i", "qwen4f", "qwen4a", "qwen4g", "qwen4d", "deepseek", "deepseekm", "muse", "probe"].iter().flat_map(|n| chips.iter().map(move |c| (*n, c))).collect();
+    let kernels: Vec<String> = match std::env::var("PYROCLAST_KERNELS") {
+        Ok(k) => k.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+        Err(_) => KERNELS.iter().map(|k| k.to_string()).collect(),
+    };
+    if kernels.is_empty() { panic!("PYROCLAST_KERNELS: name at least one of {}", KERNELS.join(", ")); }
+    if let Some(k) = kernels.iter().find(|k| !KERNELS.contains(&k.as_str())) { panic!("PYROCLAST_KERNELS: {k} is not one of {}", KERNELS.join(", ")); }
+    // The kernels that are not built are embedded empty, so that codes.rs keeps its shape; loading one is refused at run time.
+    for name in KERNELS.iter().filter(|n| !kernels.iter().any(|k| k == *n)) {
+        for chip in &chips { std::fs::write(out.join(format!("{name}-{chip}.co")), []).unwrap(); }
+    }
+    let jobs: Vec<(&str, &String)> = KERNELS.iter().filter(|n| kernels.iter().any(|k| k == *n)).flat_map(|n| chips.iter().map(move |c| (*n, c))).collect();
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(jobs.len());
     std::thread::scope(|s| for _ in 0..threads {
         s.spawn(|| while let Some((name, chip)) = jobs.get(next.fetch_add(1, Relaxed)) {
-            // qwen4k, qwen4k3, qwen4km, qwen4n, qwen4i: the kernels of Qwen4 once more, for 4-bit files, 3-bit files, files with mixed experts, files with NVFP4 experts and files with experts in i-quants; qwen4f: for Qwen3.8-Flash-Next; qwen4a and qwen4g: for files of the two in any other of the common formats; qwen4d: Qwen4 DFlash2 draft model; nemochonka: NemoChonk's for such files; nemochonki: NemoChonk's for files with experts in i-quants; nemochonkm: the same for files that have some in other formats beside them; deepseekm: DeepSeek's for files in any other of the common formats
-            let src = root.join("kernels").join(format!("{}.cpp", if *name == "qwen4d" { "qwen4_dflash" } else if name.starts_with("qwen4") { "qwen4" } else if name.starts_with("nemochonk") { "nemochonk" } else if name.starts_with("deepseek") { "deepseek" } else { name }));
+            // qwen4k, qwen4k3, qwen4km, qwen4n, qwen4i: the kernels of Qwen4 once more, for 4-bit files, 3-bit files, files with mixed experts, files with NVFP4 experts and files with experts in i-quants; qwen4f: for Qwen3.8-Flash-Next; qwen4a and qwen4g: for files of the two in any other of the common formats; qwen4d: Qwen4 DFlash2 draft model; nemochonka: NemoChonk's for such files; nemochonki: NemoChonk's for files with experts in i-quants; nemochonkm: the same for files that have some in other formats beside them; deepseekm: DeepSeek's for files in any other of the common formats; gemmax: Gemma's for 26B-A4B; gemmad, gemmadx: those of their draft models
+            let src = root.join("kernels").join(format!("{}.cpp", if *name == "qwen4d" { "qwen4_dflash" } else if name.starts_with("qwen4") { "qwen4" } else if name.starts_with("nemochonk") { "nemochonk" } else if name.starts_with("deepseek") { "deepseek" } else if name.starts_with("gemmad") { "gemmad" } else if name.starts_with("gemma") { "gemma" } else { name }));
             let mut cmd = match &ccache {
                 Some(c) => { let mut cmd = Command::new(c); cmd.arg(&clang); cmd }
                 None => Command::new(&clang),
@@ -91,7 +114,9 @@ fn main() {
                 .args((*name == "qwen4k3").then_some("-DK3"))
                 .args((*name == "qwen4km").then_some("-DKM"))
                 .args((*name == "qwen4n").then_some("-DNV4"))
-                .args(matches!(*name, "deepseek" | "deepseekm" | "muse").then(|| format!("-I{}", out.display())))
+                .args(["-DMOE", "-DANY", "-DMORE"].iter().filter(|_| *name == "gemmax"))
+                .args((*name == "gemmadx").then_some("-DMOE"))
+                .args(matches!(*name, "qwen4g" | "deepseek" | "deepseekm" | "muse" | "gemma" | "gemmax" | "gemmad" | "gemmadx").then(|| format!("-I{}", out.display())))
                 .args(matches!(*name, "qwen4i" | "nemochonki" | "nemochonkm").then(|| ["-DIQ".to_string(), format!("-I{}", out.display())]).into_iter().flatten())
                 .arg(format!("--rocm-path={}", rocm.display()))
                 .arg(format!("--rocm-device-lib-path={}", bitcode.display()))
@@ -101,8 +126,21 @@ fn main() {
             if !st.success() { panic!("kernel compile failed: {} for {chip}", src.display()); }
         });
     });
-    let list: String = chips.iter().map(|c| format!("    (\"{c}\", include_bytes!(\"nemochonk-{c}.co\"), include_bytes!(\"qwen4-{c}.co\"), include_bytes!(\"probe-{c}.co\"), include_bytes!(\"qwen4k-{c}.co\"), include_bytes!(\"muse-{c}.co\"), include_bytes!(\"qwen4n-{c}.co\"), include_bytes!(\"qwen4k3-{c}.co\"), include_bytes!(\"qwen4i-{c}.co\"), include_bytes!(\"qwen4km-{c}.co\"), include_bytes!(\"deepseek-{c}.co\"), include_bytes!(\"qwen4f-{c}.co\"), include_bytes!(\"qwen4a-{c}.co\"), include_bytes!(\"nemochonka-{c}.co\"), include_bytes!(\"nemochonki-{c}.co\"), include_bytes!(\"qwen4g-{c}.co\"), include_bytes!(\"deepseekm-{c}.co\"), include_bytes!(\"nemochonkm-{c}.co\"), include_bytes!(\"qwen4d-{c}.co\")),\n")).collect();
+    let list: String = chips.iter().map(|c| format!("    (\"{c}\", include_bytes!(\"nemochonk-{c}.co\"), include_bytes!(\"qwen4-{c}.co\"), include_bytes!(\"probe-{c}.co\"), include_bytes!(\"qwen4k-{c}.co\"), include_bytes!(\"muse-{c}.co\"), include_bytes!(\"qwen4n-{c}.co\"), include_bytes!(\"qwen4k3-{c}.co\"), include_bytes!(\"qwen4i-{c}.co\"), include_bytes!(\"qwen4km-{c}.co\"), include_bytes!(\"deepseek-{c}.co\"), include_bytes!(\"qwen4f-{c}.co\"), include_bytes!(\"qwen4a-{c}.co\"), include_bytes!(\"nemochonka-{c}.co\"), include_bytes!(\"nemochonki-{c}.co\"), include_bytes!(\"qwen4g-{c}.co\"), include_bytes!(\"deepseekm-{c}.co\"), include_bytes!(\"nemochonkm-{c}.co\"), include_bytes!(\"gemma-{c}.co\"), include_bytes!(\"gemmax-{c}.co\"), include_bytes!(\"gemmad-{c}.co\"), include_bytes!(\"gemmadx-{c}.co\"), include_bytes!(\"qwen4d-{c}.co\")),\n")).collect();
     std::fs::write(out.join("codes.rs"), format!("&[\n{list}]\n")).unwrap();
+}
+
+/// The supported chips in this PC, as the tool beside clang names them. Empty if there is none or the tool does not work.
+fn cards(bin: &std::path::Path) -> Vec<String> {
+    let exe = if cfg!(windows) { ".exe" } else { "" };
+    for tool in ["amdgpu-arch", "offload-arch"] {
+        let Ok(o) = Command::new(bin.join(format!("{tool}{exe}"))).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() else { continue };
+        let text = String::from_utf8_lossy(&o.stdout).into_owned();
+        // a line may carry features: gfx1100:xnack-
+        let found: Vec<String> = CHIPS.iter().filter(|c| text.lines().any(|l| l.trim().split(':').next() == Some(**c))).map(|c| c.to_string()).collect();
+        if !found.is_empty() { return found; }
+    }
+    vec![]
 }
 
 /// Whether a program starts and exits successfully (probing for ccache).

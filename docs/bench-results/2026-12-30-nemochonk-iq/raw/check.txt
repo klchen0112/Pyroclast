@@ -1,0 +1,16 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 6 cores, AVX-512 | other programs hold 0.3 GiB of VRAM, reserving 1.50
+  page-locked 0.8 GiB of RAM in 0.1 s
+  weights loaded after 2.4 s (2.85 GiB in VRAM)
+  page-locked 37.1 GiB of RAM in 3.8 s
+  ready after 22.5 s: 7142 of 14336 experts in VRAM, context up to 1048576, prompts in chunks of 16384, 103 us per expert over PCIe
+position     60: mean KL 0.000007, worst 0.000062, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+position   3000: mean KL 0.000048, worst 0.000528, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 3012 positions match a plain sort exactly (from 0 to 3011); scores recomputed on the CPU differ by at most 4.8e-6 (best score 4.69)
+drawing: nucleus: same (193 different tokens), 3 tokens 164 us instead of 482; top 40: same (150 different tokens), 3 tokens 87 us instead of 253; greedy: same (8 different tokens), 3 tokens 11 us instead of 32; all: same (197 different tokens), 3 tokens 25 us instead of 62
+  after 1499 tokens: the calculation went wrong: the model's scores are no numbers any more. The answer was stopped here instead of going on with nonsense. Please send the request again: the chat is then read from its start. If it happens again, the graphics card may be undervolted or overclocked too far: please try its standard settings. In the state 7862784 of 7913472 numbers are not finite, from 50688 to 7913471
+  after 1499 tokens: the drive with the model file did not deliver an expert in time, so the answer was stopped. Please send the request again. If this happens often, another program may keep the drive busy.
+answers that must be broken off: a state without numbers: noticed at once, and the next answer is whole; an expert that is late: noticed at once, and the next answer is whole
+a chat to a file and back: 21100 tokens with 1 checkpoints, 300.4 MiB: every bit is the same, and so are the 100 tokens written from there

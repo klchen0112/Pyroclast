@@ -36,9 +36,11 @@ pub fn key<const N: usize>(rec: &[u8], bits: usize) -> [f32; N] {
     })
 }
 /// Those of one head of a value; `rec` has the values of four positions, `p` is which.
-pub fn value(rec: &[u8], bits: usize, p: usize) -> [f32; HEAD] {
+pub fn value(rec: &[u8], bits: usize, p: usize) -> [f32; HEAD] { value_of(rec, bits, p) }
+/// The same for heads of another size: Gemma's have 512 numbers.
+pub fn value_of<const N: usize>(rec: &[u8], bits: usize, p: usize) -> [f32; N] {
     std::array::from_fn(|e| {
-        let scale = half(rec, HEAD * bits / 2 + (e / SHARE * 4 + p) * 2);
+        let scale = half(rec, N * bits / 2 + (e / SHARE * 4 + p) * 2);
         worth(if bits == 8 { rec[e * 4 + p] } else { rec[(e / 8 * 4 + e % 4) * 4 + p] >> (e & 4) & 15 }, bits, scale)
     })
 }

@@ -1,0 +1,13 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 1.4 GiB of VRAM, reserving 3.50
+  RAM is short: the word table for the layers (26.8 GiB) stays on the drive: 601 thousand reads per second
+  page-locked 0.5 GiB of RAM in 0.1 s
+  weights loaded after 2.3 s (3.78 GiB in VRAM)
+  page-locking at most 32.3 GiB of RAM: with more, an earlier start failed on this PC. To try it all again, delete page-lock.txt
+  page-locked 31.7 GiB of RAM in 4.2 s; this PC gets no more, 4900 experts take a detour
+  RAM is short: 4986 experts stay in VRAM only, 20102 others take 41.5 GiB of RAM
+  timed: 98.47 us per expert with 1 token, 643.85 with 32
+  ready after 29.4 s: 7750 of 24576 experts in VRAM, context up to 94208, prompts in chunks of 8192, 82 us per expert over PCIe
+  reading prompts: this processor takes 2.1 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 4.2 times to calculate, and gets less to do
+guess     5:   73.3   83.8   80.2   73.2  | mean 77.4 tok/s | 2.04 tokens per pass, 69% right, 84.9% of experts in VRAM, per pass 23.6 swaps, 181.7 cold, 117.7 read from RAM, 0.0 from the SSD, a pass takes 26.4 ms: CPU 13.18, of that waiting for the SSD 0.00
+guess     5:   83.8   77.2   89.3   75.0  | mean 80.9 tok/s | 2.10 tokens per pass, 69% right, 84.6% of experts in VRAM, per pass 22.6 swaps, 191.1 cold, 121.0 read from RAM, 0.0 from the SSD, a pass takes 25.9 ms: CPU 13.25, of that waiting for the SSD 0.00
+trust by position and confidence: 0.10 0.18 0.22 0.27 0.31 0.42 0.51 0.56 0.64 0.85 | 0.10 0.18 0.26 0.34 0.42 0.47 0.48 0.47 0.59 0.84 | 0.10 0.18 0.26 0.34 0.42 0.50 0.56 0.56 0.74 0.92 | 0.10 0.18 0.26 0.34 0.42 0.50 0.58 0.66 0.76 0.87 | 0.10 0.18 0.26 0.34 0.42 0.50 0.58 0.66 0.74 0.82

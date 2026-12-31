@@ -1,0 +1,21 @@
+RAM read test for 2026-12-27, 3 runs. Simple 8 GiB aligned-buffer read with 16 logical CPUs; see host-ram-bw.c.
+Earlier run in this session (before the three runs below): 4 threads 48.6, 8 threads 41.7, 16 threads 40.9 GB/s.
+Old 2666 MT/s log (copied to old-2666-host-ram-bw.txt; test program not recorded): 4 threads 31.9, 8 threads 31.6, 16 threads 27.7 GB/s.
+--- run 1 ---
+ 1 threads: 28.4 GB/s (sum 4629771061632696320)
+ 2 threads: 44.5 GB/s (sum 0)
+ 4 threads: 47.9 GB/s (sum 0)
+ 8 threads: 45.5 GB/s (sum 0)
+16 threads: 42.3 GB/s (sum 0)
+--- run 2 ---
+ 1 threads: 29.1 GB/s (sum 4629771061632696320)
+ 2 threads: 42.9 GB/s (sum 0)
+ 4 threads: 47.9 GB/s (sum 0)
+ 8 threads: 44.9 GB/s (sum 0)
+16 threads: 42.7 GB/s (sum 0)
+--- run 3 ---
+ 1 threads: 27.8 GB/s (sum 4629771061632696320)
+ 2 threads: 43.3 GB/s (sum 0)
+ 4 threads: 47.0 GB/s (sum 0)
+ 8 threads: 45.0 GB/s (sum 0)
+16 threads: 42.0 GB/s (sum 0)

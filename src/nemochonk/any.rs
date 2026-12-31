@@ -53,19 +53,20 @@ pub fn trial(layer: usize) -> Option<usize> {
 }
 /// Where row `r` of a piece of 128 is among the rows' scales, which lie as the lanes of the GPU have them.
 const fn seat(r: usize) -> usize { r % 64 / 2 * 4 + r % 2 + r / 64 * 2 }
-/// A whole first matrix from the order of the file.
-pub unsafe fn pack_first(ty: u32, from: u32, src: &[u8], m: *mut u8) {
-    if ty == MXFP4 { super::model::pack1(src, m, 0..W_SCL); return; }
-    for (i, b) in src.chunks_exact(block(from)).take(N / 256).enumerate() { kq::store(ty, &read(ty, from, b), kq::parts(m, N), i, |c| place(i / (L / 256), i % (L / 256) * 8 + c, KB)); }
+/// The thirds `t` of a first matrix from the order of the file; `src` begins with the first of them, `m` is the whole matrix.
+pub unsafe fn pack_first(ty: u32, from: u32, src: &[u8], m: *mut u8, t: std::ops::Range<usize>) {
+    if ty == MXFP4 { super::model::pack1(src, m, t.start * W_SCL / 3..t.end * W_SCL / 3); return; }
+    for (i, b) in (t.start * N / 768..t.end * N / 768).zip(src.chunks_exact(block(from))) { kq::store(ty, &read(ty, from, b), kq::parts(m, N), i, |c| place(i / (L / 256), i % (L / 256) * 8 + c, KB)); }
 }
-/// A whole second matrix.
-pub unsafe fn pack_second(ty: u32, from: u32, src: &[u8], m: *mut u8) {
-    if ty == MXFP4 { pack2(src.as_ptr(), m, 0..PIECES); return; }
+/// The same for the second one.
+pub unsafe fn pack_second(ty: u32, from: u32, src: &[u8], m: *mut u8, t: std::ops::Range<usize>) {
+    let (q0, q1) = (t.start * PIECES / 3, t.end * PIECES / 3);
+    if ty == MXFP4 { pack2(src.as_ptr(), m, q0..q1); return; }
     let size = block(from);
     let extra = kq::upper(ty, ROWS); // bytes of upper bits per column
-    for q in 0..PIECES {
+    for q in q0..q1 {
         for g in 0..I / 256 {
-            let rows: Vec<Block> = (0..ROWS).map(|r| read(ty, from, &src[((q * ROWS + r) * (I / 256) + g) * size..][..size])).collect();
+            let rows: Vec<Block> = (0..ROWS).map(|r| read(ty, from, &src[(((q - q0) * ROWS + r) * (I / 256) + g) * size..][..size])).collect();
             let (sup, first) = (m.add(sup_at(N) + (q * (I / 256) + g) * 512), q * I + g * 256);
             for (r, b) in rows.iter().enumerate() {
                 std::ptr::copy_nonoverlapping(b.sup.as_ptr(), sup.add(seat(r) * 2), 2);
@@ -158,6 +159,15 @@ pub fn random(ty: u32, n: usize, next: &mut impl FnMut() -> u64) -> (Vec<u8>, Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// `cargo test pace_of_any -- --ignored --nocapture`
+    #[test] #[ignore] fn pace_of_any() {
+        for ty in [Q4_K, Q5_K, Q6_K, Q8_0, IQ4_XS, Q3_K, Q2_K] {
+            let b: Vec<u8> = (0..block(ty) * N / 256).map(|i| (i * i * 31 >> 7) as u8).collect();
+            let mut m = vec![1u8; kq::size(ty, N)];
+            let mut pace = |first: bool| (0..3).map(|_| { let t = std::time::Instant::now(); unsafe { if first { pack_first(ty, ty, &b, m.as_mut_ptr(), 0..3) } else { pack_second(ty, ty, &b, m.as_mut_ptr(), 0..3) } } t.elapsed().as_secs_f64() * 1e3 }).fold(f64::MAX, f64::min);
+            println!("type {ty:2}: first matrix {:.2} ms, second {:.2} ms", pace(true), pace(false));
+        }
+    }
     use crate::nemochonk::experts::PARTS;
     #[repr(align(4096))] #[derive(Clone)] struct Page([u8; 4096]);
     #[test] fn experts_of_any_kind() {
@@ -169,7 +179,11 @@ mod tests {
             let mut e = vec![Page([0; 4096]); used(kind).div_ceil(4096)];
             let e = e.as_mut_ptr() as *mut u8;
             let ((b1, w1), (b2, w2)) = (random(t[0], N, &mut next), random(t[1], N, &mut next));
-            unsafe { pack_first(t[0], t[0], &b1, e); pack_second(t[1], t[1], &b2, e.add(second_at(kind))) };
+            unsafe { pack_first(t[0], t[0], &b1, e, 0..3); pack_second(t[1], t[1], &b2, e.add(second_at(kind)), 0..3) };
+            // third by third: the same bytes
+            let whole = unsafe { std::slice::from_raw_parts(e, used(kind)) }.to_vec();
+            unsafe { std::ptr::write_bytes(e, 0, used(kind)); for i in 0..3 { pack_first(t[0], t[0], &b1[b1.len() / 3 * i..], e, i..i + 1); pack_second(t[1], t[1], &b2[b2.len() / 3 * i..][..b2.len() / 3], e.add(second_at(kind)), i..i + 1); } }
+            assert!(whole == unsafe { std::slice::from_raw_parts(e, used(kind)) }, "{t:?} in thirds");
             let xs: Vec<Vec<f32>> = (0..3).map(|_| (0..L).map(|_| (next() % 2001) as f32 / 1000.0 - 1.0).collect()).map(|x: Vec<f32>| { let m = x.iter().sum::<f32>() / L as f32; x.iter().map(|v| v - m).collect() }).collect(); // half of the rows below 0, whatever the weights lean to
             let mut all = vec![vec![0f32; L]; 3];
             unsafe { expert(e, kind, &xs.iter().map(|x| x.as_ptr()).collect::<Vec<_>>(), &all.iter_mut().map(|y| y.as_mut_ptr()).collect::<Vec<_>>(), &mut vec![]) };

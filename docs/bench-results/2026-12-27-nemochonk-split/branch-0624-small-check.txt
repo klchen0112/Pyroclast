@@ -1,0 +1,17 @@
+date=2026-12-27T17:47:17+01:00
+commit=836ccb7ee7199bdb01590ec8a3e875efcc590bd6
+binary_sha256=4a070137ceaba522e74251f2ec20fedc5bba15d5e108ec640e66cc8109d043ea
+command=./target/release/pyroclast check --model /home/nicky/Desktop/LocalAI/models/NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE/NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE-00001-of-00002.gguf --ctx 16384 --reserve 3 --at 1 --n 1
+--- output
+Pyroclast 0.6.24 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 1.7 GiB of VRAM, reserving 3.00
+  page-locked 0.8 GiB of RAM in 0.3 s
+  weights loaded after 11.8 s (4.64 GiB in VRAM)
+  page-locked 46.2 GiB of RAM in 16.6 s
+  ready after 118.3 s: 4590 of 14336 experts in VRAM, context up to 16384, prompts in chunks of 16384, 128 us per expert over PCIe
+  reading prompts: this processor takes 2.5 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 8.0 times to calculate, and gets less to do
+position      1: mean KL 0.000001, worst 0.000001, same best token 1/1
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+drawing: nucleus: same (193 different tokens), 3 tokens 198 us instead of 577; top 40: same (150 different tokens), 3 tokens 97 us instead of 269; greedy: same (8 different tokens), 3 tokens 15 us instead of 35; all: same (197 different tokens), 3 tokens 34 us instead of 73
+Warning: Resource leak detected by SharedSignalPool, 11293 Signals leaked.
+exit=0

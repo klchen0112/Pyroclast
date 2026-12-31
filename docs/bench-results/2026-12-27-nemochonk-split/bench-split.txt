@@ -1,0 +1,46 @@
+Pyroclast 0.6.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 1.5 GiB of VRAM, reserving 3.00
+  page-locked 0.8 GiB of RAM in 0.6 s
+  weights loaded after 12.1 s (4.64 GiB in VRAM)
+  page-locked 46.2 GiB of RAM in 20.6 s
+  timed: 93.45 us per expert with 1 token, 1226.64 with 32
+  ready after 122.7 s: 4590 of 14336 experts in VRAM, context up to 16384, prompts in chunks of 16384, 128 us per expert over PCIe
+  reading prompts: this processor takes 2.4 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 9.2 times to calculate, and gets less to do
+round 1: read 4096 tokens in 1.244 s = 3293 tok/s  (waiting 0.31, planning 0.03, CPU 0.82, end 0.04 s)
+         wrote 256 tokens: 186.7 tok/s, 89.3% of experts in VRAM, 29.9 cold per token, CPU 1.99 ms per token, 718 swaps, 2.74 tokens per pass (163 of 221 guesses right)
+round 2: read 4096 tokens in 0.985 s = 4157 tok/s  (waiting 0.27, planning 0.02, CPU 0.61, end 0.04 s)
+         wrote 256 tokens: 176.0 tok/s, 88.1% of experts in VRAM, 33.2 cold per token, CPU 2.11 ms per token, 823 swaps, 2.45 tokens per pass (152 of 203 guesses right)
+round 3: read 4096 tokens in 0.942 s = 4347 tok/s  (waiting 0.23, planning 0.02, CPU 0.62, end 0.04 s)
+         wrote 256 tokens: 188.8 tok/s, 91.2% of experts in VRAM, 24.7 cold per token, CPU 1.54 ms per token, 735 swaps, 2.66 tokens per pass (160 of 262 guesses right)
+launching a token takes the CPU 436 us; time from the previous MoE layer's mail to this one's (us), CPU answer time, cold experts:
+  block  3  14630    452  4.89
+  block  4    580    466  4.86
+  block  5    555    356  4.45
+  block  7    573    337  4.51
+  block  8    460    327  4.88
+  block  9    409    244  3.70
+  block 10    355    254  4.04
+  block 12    464    167  2.76
+  block 13    365    242  4.34
+  block 14    336    228  4.03
+  block 15    336    192  2.86
+  block 17    443    151  2.53
+  block 18    364    225  3.44
+  block 19    348    195  3.35
+  block 20    319    237  3.81
+  block 22    466    139  2.37
+  block 23    357    197  3.25
+  block 24    329    187  3.23
+  block 25    319    188  3.04
+  block 27    451    163  2.87
+  block 28    359    180  3.01
+  block 29    315    134  2.32
+  block 30    290    193  3.57
+  block 32    433    149  2.62
+  block 33    352    187  3.19
+  block 34    316    206  3.69
+  block 36    437    143  2.53
+  block 37    355    155  2.78
+  slow moments (token, layer, reply ms, gap ms): [(68, 24, 3, 0), (71, 4, 4, 0), (71, 5, 3, 4), (71, 10, 5, 0), (71, 11, 0, 6), (74, 25, 3, 0), (74, 26, 0, 4), (100, 0, 2, 4), (108, 12, 3, 0)]
+  the GPU read 0.00 experts per layer from RAM, the CPU 3.46
+  total 25317 us
+Warning: Resource leak detected by SharedSignalPool, 35406 Signals leaked.

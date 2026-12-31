@@ -1,0 +1,15 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 1.4 GiB of VRAM, reserving 3.50
+  RAM is short: the word table for the layers (26.8 GiB) stays on the drive: 605 thousand reads per second
+  page-locked 0.5 GiB of RAM in 0.1 s
+  weights loaded after 2.3 s (3.78 GiB in VRAM)
+  page-locking at most 32.3 GiB of RAM: with more, an earlier start failed on this PC. To try it all again, delete page-lock.txt
+  page-locked 31.7 GiB of RAM in 4.1 s; this PC gets no more, 4802 experts take a detour
+  the 867 rarest of 25088 experts stay on the SSD
+  RAM is short: 3509 experts stay in VRAM only, 20712 others take 41.3 GiB of RAM
+  0.80 ms to fetch one of them
+  timed: 116.65 us per expert with 1 token, 803.74 with 32
+  --kv int8: keys and values of the context in 8 bits, which is not exact: answers can differ from those with f16
+  ready after 26.8 s: 7656 of 24576 experts in VRAM, context up to 262144, prompts in chunks of 16384, 82 us per expert over PCIe
+  reading prompts: this processor takes 2.5 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 5.3 times to calculate, and gets less to do
+round 1: read 32768 tokens in 12.144 s = 2698 tok/s  (waiting 7.36, planning 1.93, CPU 2.71, end 0.01 s)
+         wrote 128 tokens: 34.9 tok/s, 67.3% of experts in VRAM, 156.8 cold per token, CPU 17.94 ms per token, 2748 swaps, 0.50 from the SSD per token (0.10 ms), 1.37 tokens per pass (35 of 49 guesses right)

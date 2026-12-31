@@ -1,6 +1,6 @@
 [package]
 name = "pyroclast"
-version = "0.6.24"
+version = "0.7.5"
 edition = "2021"
 description = "A from-scratch inference engine for NemoChonk Nano 95B and Qwen4 35B-A3B on one Radeon (RDNA 2, 3 or 4) and one Ryzen"
 build = "build.rs"
@@ -18,7 +18,9 @@ as-linux = []
 
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+# In parts side by side: 25 s instead of 147 s, and NemoChonk, Flash-Next and DeepSeek, which calculate on the processor too, are as fast as from one piece.
+# "thin" and not "off": else the calls between those parts stay calls, and the experts of 4-bit Qwen4 take a processor with AVX2 up to four times as long.
+lto = "thin"
+codegen-units = 16
 panic = "abort"
 debug = 1

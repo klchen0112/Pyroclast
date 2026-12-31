@@ -1,0 +1,9 @@
+
+running 1 test
+8 threads; decode: three experts at a time, one token; prompts: whole experts, one per thread, us per expert
+NemoChonk    AVX2     decode   56.1 | prompts, tokens per expert:  1: 56.6  4: 113.5  8: 181.2  16: 368.5  32: 641.1
+NemoChonk    AVX2     decode   58.7 | prompts, tokens per expert:  1: 56.4  4: 115.0  8: 182.4  16: 328.4  32: 652.1
+test cpu::tests::speed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 9.95s
+

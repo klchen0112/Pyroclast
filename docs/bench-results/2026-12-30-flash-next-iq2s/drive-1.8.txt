@@ -1,0 +1,36 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 0.8 GiB of VRAM, reserving 3.50
+  RAM is short: the word table for the layers (26.8 GiB) stays on the drive: 628 thousand reads per second
+  page-locked 0.5 GiB of RAM in 0.1 s
+  weights loaded after 2.6 s (3.78 GiB in VRAM)
+  page-locking at most 32.3 GiB of RAM: with more, an earlier start failed on this PC. To try it all again, delete page-lock.txt
+  page-locked 31.8 GiB of RAM in 4.2 s; this PC gets no more, 3500 experts take a detour
+  the 7653 rarest of 25088 experts stay on the SSD
+  RAM is short: 2510 experts stay in VRAM only, 14925 others take 41.4 GiB of RAM
+  2.24 ms to fetch one of them
+  timed: 98.49 us per expert with 1 token, 761.38 with 32
+  --kv int8: keys and values of the context in 8 bits, which is not exact: answers can differ from those with f16
+  ready after 25.7 s: 5659 of 24576 experts in VRAM, context up to 262144, prompts in chunks of 16384, 111 us per expert over PCIe
+  reading prompts: this processor takes 2.1 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 5.0 times to calculate, and gets less to do
+chunk of 16384 tokens: GPU 10542.8 ms from first to last stamp, host 10549.7 ms
+  waiting for experts from RAM or the SSD        5061.6 ms  48.0 %
+  streamed experts                               1341.7 ms  12.7 %
+  attention, look up                              910.6 ms   8.6 %
+  linear attention, projection                    727.7 ms   6.9 %
+  mix                                             487.5 ms   4.6 %
+  linear attention, output                        430.5 ms   4.1 %
+  enter after experts                             326.4 ms   3.1 %
+  attention, projection                           210.1 ms   2.0 %
+  enter                                           179.1 ms   1.7 %
+  linear attention, recurrence                    159.8 ms   1.5 %
+  experts in VRAM                                 153.3 ms   1.5 %
+  attention, output                               142.3 ms   1.3 %
+  shared expert                                   103.7 ms   1.0 %
+  waiting for the CPU's experts                   100.2 ms   1.0 %
+  router, route                                    95.4 ms   0.9 %
+  attention, search                                45.4 ms   0.4 %
+  linear attention, convolution                    26.7 ms   0.3 %
+  linear attention, norm                           18.0 ms   0.2 %
+  attention, prepare                               16.6 ms   0.2 %
+  lists to the GPU                                  5.6 ms   0.1 %
+  experts fetched ahead                             0.7 ms   0.0 %
+round 1: read 16384 tokens in 10.693 s = 1532 tok/s  (waiting 3.90, planning 6.59, CPU 0.00, end 0.01 s)

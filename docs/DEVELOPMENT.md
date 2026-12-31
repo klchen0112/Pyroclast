@@ -19,6 +19,7 @@
 cargo test --release                      # unit tests
 python tools\server_test.py               # a running server, from outside
 python tools\bench.py                     # the standard benchmark, with a running server
+python tools\bench.py --pause-seconds 5   # optional cooling time between requests, excluded from timings
 tools\run.ps1 "same --at 5000" 150        # guessing on and off give the same text
 tools\run.ps1 "same --json any" 150       # the same for JSON answers
 tools\run.ps1 "check --at 9000" 150       # writing one by one and reading in blocks agree
@@ -28,7 +29,7 @@ python tools\version_bench.py --models ..\models   # BetterBench of this version
 python tools\readme_art.py                # redraws the charts from the saved results and prints the tables
 ```
 
-The build contains GPU code for ten chips. `PYROCLAST_CHIPS=gfx1201` (a list with commas) builds only what you need.
+The build contains GPU code for the cards in your PC only. `PYROCLAST_CHIPS=all` builds for all 13 chips (use it for a program that others are to run; it takes many times as long), `PYROCLAST_CHIPS=gfx1201` (a list with commas) for certain ones. `PYROCLAST_KERNELS=muse` (also a list; the names are in `build.rs`) builds the kernels of one model only; such a program refuses the other models, and its `probe` command needs `nemochonk,probe` too.
 The kernel compiles go through `ccache` when it is on PATH; `PYROCLAST_CCACHE=0` turns that off and `PYROCLAST_CCACHE=<path>` names one.
 
 Stop the server before `same` and `check`: only one engine fits on the graphics card. Both use the engine's own source as

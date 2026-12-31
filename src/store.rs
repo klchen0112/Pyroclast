@@ -31,16 +31,30 @@ impl Sizes {
         for (i, &s) in all.iter().enumerate() { n += 1; if i + 1 == all.len() || n >= FEW && all[i + 1] != s { size.push(s); n = 0; } }
         let class: Vec<u8> = layers.iter().map(|&n| size.iter().position(|&s| s >= page(n)).unwrap() as u8).collect();
         let share: Vec<usize> = (0..size.len()).map(|c| class.iter().filter(|&&x| x as usize == c).count()).collect();
-        let (mut unit, mut at, mut had) = (vec![], 0, vec![0; size.len()]);
-        for i in 0..layers.len() {
+        (class, Sizes::spread(size, &share))
+    }
+    /// A pattern with so many places of each class, spread evenly.
+    fn spread(size: Vec<usize>, share: &[usize]) -> Sizes {
+        let (mut unit, mut at, mut had, all) = (vec![], 0, vec![0; size.len()], share.iter().sum::<usize>());
+        for i in 0..all {
             // the class that is furthest behind its share
-            let c = (0..size.len()).filter(|&c| had[c] < share[c]).max_by_key(|&c| (share[c] * (i + 1)) as i64 - (had[c] * layers.len()) as i64).unwrap();
+            let c = (0..size.len()).filter(|&c| had[c] < share[c]).max_by_key(|&c| (share[c] * (i + 1)) as i64 - (had[c] * all) as i64).unwrap();
             had[c] += 1;
             unit.push((c as u8, at));
             at += size[c];
         }
-        (class, Sizes { lead: 0, unit, bytes: at, size })
+        Sizes { lead: 0, unit, bytes: at, size }
     }
+    /// Places for RAM of `room` bytes if `n` experts of this class can stay nowhere else: the draft head's, which may be the only ones of
+    /// their size. If not all experts fit, their share of the places would be too few for them, so the pattern gets more of these.
+    pub fn enough_for(&self, class: u8, n: usize, all: usize, room: usize) -> Sizes {
+        if self.classes() == 1 || self.fit(room) >= all { return self.clone(); }
+        let share: Vec<usize> = (0..self.classes() as u8).map(|c| self.count(c, self.unit.len())).collect();
+        (1..=16).map(|k| if k == 1 { self.clone() } else { let mut s = share.clone(); s[class as usize] *= k; Sizes::spread(self.size.clone(), &s) })
+            .find(|s| s.holds(class, n, s.whole(s.fit(room)))).unwrap_or_else(|| self.clone())
+    }
+    /// Whether the first `places` have room for `n` experts of a class, besides the spare ones.
+    pub fn holds(&self, class: u8, n: usize, places: usize) -> bool { self.count(class, places) >= n + self.spare_of() }
     /// The same with `n` places before the pattern that have room for any expert. Places that are all alike need none.
     pub fn after(self, n: usize) -> Sizes { Sizes { lead: if self.classes() == 1 { 0 } else { n }, ..self } }
     /// Where place `s` begins.
@@ -69,18 +83,21 @@ impl Sizes {
     /// Spare places of a class, and in all.
     pub fn spare_of(&self) -> usize { if self.classes() == 1 { SPARE } else { SPARE / 4 } }
     pub fn spare(&self) -> usize { self.classes() * self.spare_of() }
+    /// How many experts one job of the loader may cover if RAM is short. Those that live in VRAM alone take a spare place until they are
+    /// whole, and as many jobs as there are threads can be under way, besides the next one: there must be enough places for all of them.
+    pub fn at_once(&self, threads: usize) -> usize { 1 << (self.spare_of() / (threads + 1)).max(1).ilog2() }
     /// Places of a class among the first `n` of the pattern.
     pub fn count(&self, class: u8, n: usize) -> usize {
         let of = |n: usize| self.unit[..n].iter().filter(|x| x.0 == class).count();
         n / self.unit.len() * of(self.unit.len()) + of(n % self.unit.len())
     }
-    /// How many experts have to live in VRAM alone if RAM has `room` bytes for experts.
-    pub fn alone(&self, all: usize, room: usize) -> usize {
-        let n = self.fit(room);
+    /// How many experts have to live in VRAM alone if RAM has `room` bytes for experts, in the places of `seats`.
+    pub fn alone(&self, seats: &Sizes, all: usize, room: usize) -> usize {
+        let n = seats.fit(room);
         if n >= all { return 0; }
-        let places = self.whole(n);
+        let places = seats.whole(n);
         // enough for every class
-        let lacks = |a: usize| (0..self.classes() as u8).any(|c| self.count(c, a) + self.count(c, places) < self.count(c, all) + self.spare_of());
+        let lacks = |a: usize| (0..self.classes() as u8).any(|c| self.count(c, a) + seats.count(c, places) < self.count(c, all) + self.spare_of());
         (all - places..).find(|&a| !lacks(a)).unwrap()
     }
 }
@@ -127,6 +144,7 @@ impl Store {
     pub fn has(&self, e: usize) -> bool { self.place[e].load(Acquire) < COMING }
     /// On its way from the SSD.
     pub fn coming(&self, e: usize) -> bool { (COMING..NONE).contains(&self.place[e].load(Acquire)) }
+    pub fn state(&self, e: usize) -> (bool, bool) { let p = self.place[e].load(Acquire); (p < COMING, (COMING..NONE).contains(&p)) }
     /// The bytes of `e` will come from the SSD into this place: `load_to` leads there, and after the last part `has` says so.
     pub fn begin(&self, e: usize, place: u32, pieces: u8) { self.left[e].store(pieces, Release); self.place[e].store(place | COMING, Release); }
     /// Spare places of a class that are not free.
@@ -242,10 +260,35 @@ mod tests {
     #[test]
     fn enough_ram_means_nobody_is_alone() {
         let s = Sizes::one(10);
-        assert_eq!(s.alone(1000, 10_000), 0);
-        assert_eq!(s.alone(1000, 9_990), 1000 - 960 + SPARE);
-        assert_eq!(s.alone(1000, 6_450), 360 + SPARE);
+        assert_eq!(s.alone(&s, 1000, 10_000), 0);
+        assert_eq!(s.alone(&s, 1000, 9_990), 1000 - 960 + SPARE);
+        assert_eq!(s.alone(&s, 1000, 6_450), 360 + SPARE);
         for n in [0, 9, 10, 6_459] { assert_eq!((s.fit(n), s.at(n)), (n / 10, n * 10)); }
+    }
+    #[test]
+    fn the_draft_heads_experts_all_fit_into_short_ram() {
+        // Qwen3.8-Flash-Next in UD-IQ4_XS: 48 layers of two sizes, and the draft head's experts, alone in theirs
+        let layers: Vec<usize> = [vec![2842624; 15], vec![3047424; 33], vec![5300224]].concat();
+        let (all, s) = (49 * 512, Sizes::of(&layers).1);
+        assert!(!s.holds(2, 512, s.whole(s.fit(50_000_000_000)))); // what used to end in "no place in RAM for an expert"
+        for room in [20, 30, 40, 50, 60, 75].map(|g| g * 1_000_000_000) {
+            let t = s.enough_for(2, 512, all, room);
+            let n = t.whole(t.fit(room));
+            assert!(t.holds(2, 512, n) && t.at(n) <= room && t.size == s.size, "{room}");
+            assert!(t.count(2, n) < 2 * 512 + 100, "{room}: {} places are more than they need", t.count(2, n));
+            for i in 0..200 { assert!(t.at(i + 1) - t.at(i) == t.size[t.class(i) as usize]); }
+            let a = s.alone(&t, all, room);
+            for c in 0..3 { assert!(s.count(c, a) + t.count(c, n) >= s.count(c, all) + 32); }
+        }
+        // all of them: nothing changes
+        let t = s.enough_for(2, 512, all, s.at(all));
+        assert!(t.unit == s.unit && t.fit(s.at(all)) == all);
+    }
+    #[test]
+    fn half_loaded_experts_find_a_spare_place() {
+        let (one, more) = (Sizes::one(8), Sizes::of(&[4096, 4096, 4096, 4096, 8192, 8192, 8192, 8192]).1);
+        assert_eq!((one.at_once(16), more.classes(), more.at_once(16)), (4, 2, 1));
+        for s in [one, more] { for threads in 1..=31 { assert!(s.at_once(threads) * (threads + 1) <= s.spare_of(), "{threads} threads"); } }
     }
     #[test]
     fn classes_have_their_share_everywhere() {
@@ -263,8 +306,8 @@ mod tests {
         }
         // places follow each other without gaps, begin at pages, and `fit` counts those that are whole
         for i in 0..200 { assert!(s.at(i) % 4096 == 0 && s.at(i + 1) - s.at(i) == s.size[s.class(i) as usize] && s.fit(s.at(i)) == i && s.fit(s.at(i + 1) - 1) == i); }
-        assert_eq!(s.alone(40 * 384, s.at(40 * 384)), 0);
-        let a = s.alone(40 * 384, s.at(40 * 300) + 5);
+        assert_eq!(s.alone(&s, 40 * 384, s.at(40 * 384)), 0);
+        let a = s.alone(&s, 40 * 384, s.at(40 * 300) + 5);
         let enough = |a: usize| (0..5).all(|c| s.count(c, a) + s.count(c, 40 * 300) >= s.count(c, 40 * 384) + 32);
         assert!(enough(a) && !enough(a - 1), "{a}");
         // with room for any expert at the beginning

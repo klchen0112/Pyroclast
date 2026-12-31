@@ -1,0 +1,7 @@
+1156 x 874 pixels -> 42 x 32 cells, 1375 tokens, prepared in 100 ms
+needs 0.68 GiB of VRAM for now; in use by all programs 1.41, free 23.92
+  RAM is short: not enough RAM for 3.1 GiB; reading the picture reader from the file on demand
+reader loaded in 0.19 s
+read in 1676 ms
+read in 1608 ms
+Warning: Resource leak detected by SharedSignalPool, 2444 Signals leaked.

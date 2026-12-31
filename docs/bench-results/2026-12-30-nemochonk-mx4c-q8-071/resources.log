@@ -1,0 +1,104 @@
+llvm-readelf --notes fields: vgpr, sgpr, vgpr_spill, sgpr_spill, private_segment_fixed_size, group_segment_fixed_size
+Pyroclast 0.7.1 + combined patch (opt build)
+
+nemochonk-gfx1100.co
+p_expert1           239  22  0  0  0 20480
+p_expert2           247  30  0  0  0 40960
+p_expert1_wide      238  23  0  0  0 24576
+p_expert2_wide      246  26  0  0  0 49152
+d_gemv_3072_t1       50  18  0  0  0  48
+d_gemv_3072_t2      106  18  0  0  0  96
+d_gemv_3072_t3      138  18  0  0  0 144
+d_gemv_3072_t4      170  18  0  0  0 192
+d_gemv_3072_t5      202  18  0  0  0 240
+d_gemv_3072_t6      234  18  0  0  0 288
+d_gemv_3072_t7      177  18  0  0  0 336
+d_gemv_3072_t8      177  18  0  0  0 384
+d_gemv_3072_act_t1   50  18  0  0  0  48
+d_gemv_768_t1        49  18  0  0  0 192
+d_gemv_1536_t1       49  18  0  0  0  96
+d_gemv_4096_t1       50  18  0  0  0  64
+d_gemv_6144_t1       50  18  0  0  0  96
+d_gemv_12288_t1      50  18  0  0  0 192
+
+nemochonka-gfx1100.co
+p_expert1           244  41  0  0  0 20480
+p_expert2           256  40 17  0 72 40960
+p_expert1_wide      256  40 12  0 48 24576
+p_expert2_wide      256  39 21  0 84 49152
+d_gemv_3072_t1       73  24  0  0  0  48
+d_gemv_3072_t2      122  24  0  0  0  96
+d_gemv_3072_t3      157  24  0  0  0 144
+d_gemv_3072_t4      183  24  0  0  0 192
+d_gemv_3072_t5      216  24  0  0  0 240
+d_gemv_3072_t6      187  29  0  0  0 288
+d_gemv_3072_t7      187  29  0  0  0 336
+d_gemv_3072_t8      186  28  0  0  0 384
+d_gemv_3072_act_t1   73  24  0  0  0  48
+d_gemv_768_t1        76  22  0  0  0 192
+d_gemv_1536_t1       76  22  0  0  0  96
+d_gemv_4096_t1       74  26  0  0  0  64
+d_gemv_6144_t1       73  24  0  0  0  96
+d_gemv_12288_t1      73  24  0  0  0 192
+
+nemochonki-gfx1100.co
+p_expert1           256  38  9  0 40 20480
+p_expert2           219  44  0  0  0 40960
+p_expert1_wide      256  38 35  0 36 24576
+p_expert2_wide      208  40  0  0  0 49152
+d_gemv_3072_t1       69  28  0  0  0  96
+d_gemv_3072_t2      106  28  0  0  0 192
+d_gemv_3072_t3      147  28  0  0  0 288
+d_gemv_3072_t4      178  28  0  0  0 384
+d_gemv_3072_t5      215  28  0  0  0 480
+d_gemv_3072_t6      234  34  0  0  0 576
+d_gemv_3072_t7      182  32  0  0  0 672
+d_gemv_3072_t8      182  30  0  0  0 768
+d_gemv_3072_act_t1   50  18  0  0  0  48
+d_gemv_768_t1        49  18  0  0  0 192
+d_gemv_1536_t1       73  26  0  0  0 192
+d_gemv_4096_t1       50  18  0  0  0  64
+d_gemv_6144_t1       50  18  0  0  0  96
+d_gemv_12288_t1      50  18  0  0  0 192
+
+nemochonkm-gfx1100.co
+p_expert1           245  38  0  0  0 20480
+p_expert2           218  48  0  0  0 40960
+p_expert1_wide      256  38 82  0 32 24576
+p_expert2_wide      210  44  0  0  0 49152
+d_gemv_3072_t1       69  28  0  0  0  96
+d_gemv_3072_t2      106  28  0  0  0 192
+d_gemv_3072_t3      147  28  0  0  0 288
+d_gemv_3072_t4      178  28  0  0  0 384
+d_gemv_3072_t5      215  28  0  0  0 480
+d_gemv_3072_t6      234  34  0  0  0 576
+d_gemv_3072_t7      182  32  0  0  0 672
+d_gemv_3072_t8      182  30  0  0  0 768
+d_gemv_3072_act_t1   50  18  0  0  0  48
+d_gemv_768_t1        49  18  0  0  0 192
+d_gemv_1536_t1       73  26  0  0  0 192
+d_gemv_4096_t1       50  18  0  0  0  64
+d_gemv_6144_t1       50  18  0  0  0  96
+d_gemv_12288_t1      50  18  0  0  0 192
+
+standard nemochonk weight/scale loads (slc dlc = non-temporal weights only for single-pass T <= 6):
+ d_gemv_3072_t1
+  global_load_b128 v[38:41], v[35:36], off offset:-16 slc dlc// 000000036B2C: DC5EBFF0 267C0023
+  global_load_b128 v[42:45], v[35:36], off slc dlc           // 000000036B34: DC5EA000 2A7C0023
+  global_load_d16_b16 v46, v[33:34], off                     // 000000036B3C: DC820000 2E7C0021
+ d_gemv_3072_t4
+  global_load_b128 v[145:148], v[131:132], off offset:-16 slc dlc// 000000040688: DC5EBFF0 917C0083
+  global_load_b128 v[161:164], v[131:132], off slc dlc       // 000000040690: DC5EA000 A17C0083
+  global_load_d16_b16 v167, v[129:130], off                  // 000000040698: DC820000 A77C0081
+ d_gemv_3072_t6
+  global_load_b128 v[209:212], v[195:196], off offset:-16 slc dlc// 00000004A668: DC5EBFF0 D17C00C3
+  global_load_b128 v[225:228], v[195:196], off slc dlc       // 00000004A670: DC5EA000 E17C00C3
+  global_load_d16_b16 v231, v[193:194], off                  // 00000004A678: DC820000 E77C00C1
+ d_gemv_3072_t7
+  global_load_d16_b16 v174, v[135:136], off                  // 00000004FCD8: DC820000 AE7C0087
+ d_gemv_3072_t8
+  global_load_d16_b16 v174, v[135:136], off                  // 0000000545F8: DC820000 AE7C0087
+ d_gemv_3072_act_t1
+  global_load_d16_b16 v46, v[33:34], off                     // 00000003703C: DC820000 2E7C0021
+ d_gemv_768_t1
+  global_load_d16_b16 v45, v[45:46], off                     // 000000036110: DC820000 2D7C002D

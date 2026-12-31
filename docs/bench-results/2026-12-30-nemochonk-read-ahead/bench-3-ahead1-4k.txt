@@ -1,0 +1,14 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 16 cores, AVX-512 | other programs hold 15.2 GiB of VRAM, reserving 17.25
+  page-locked 0.8 GiB of RAM in 0.1 s
+  weights loaded after 2.7 s (4.50 GiB in VRAM)
+  page-locked 46.2 GiB of RAM in 3.2 s
+  ready after 25.9 s: 178 of 14336 experts in VRAM, context up to 114688, prompts in chunks of 2048, 268 us per expert over PCIe
+  reading prompts: this processor takes 1.5 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 1.0 times to calculate, and gets less to do
+round 1: read 4096 tokens in 1.774 s = 2309 tok/s  (waiting 0.18, planning 0.01, CPU 1.53, end 0.04 s)
+         wrote 256 tokens: 89.8 tok/s, 39.1% of experts in VRAM, 170.6 cold per token, CPU 6.35 ms per token, 388 swaps, 1.47 tokens per pass (82 of 156 guesses right)
+round 2: read 4096 tokens in 1.771 s = 2313 tok/s  (waiting 0.16, planning 0.01, CPU 1.54, end 0.04 s)
+         wrote 256 tokens: 95.5 tok/s, 35.3% of experts in VRAM, 181.1 cold per token, CPU 6.54 ms per token, 344 swaps, 1.70 tokens per pass (106 of 161 guesses right)
+round 3: read 4096 tokens in 1.737 s = 2359 tok/s  (waiting 0.16, planning 0.01, CPU 1.51, end 0.04 s)
+         wrote 256 tokens: 84.8 tok/s, 35.9% of experts in VRAM, 179.3 cold per token, CPU 6.37 ms per token, 511 swaps, 1.62 tokens per pass (99 of 209 guesses right)
+round 4: read 4096 tokens in 1.772 s = 2312 tok/s  (waiting 0.16, planning 0.01, CPU 1.54, end 0.04 s)
+         wrote 256 tokens: 91.6 tok/s, 27.6% of experts in VRAM, 202.8 cold per token, CPU 6.75 ms per token, 482 swaps, 2.80 tokens per pass (165 of 258 guesses right)

@@ -17,7 +17,7 @@ DEV f32 act(f32 x) { return x; }
 #endif
 
 // ================================================================ weight formats
-enum { Q8, MX4, F16P, BF16P, Q8T, MX4C, K6, K4T, K5T, K6T, NV4T, I3T, I4T, KR4, KR5, XR4, IQ8T, IQ4T, IQ4XT, K8T, K40T, BFW, RAW0, RAW1, RAW2, K51T, ANYT, ANYP, ANYC, RAW3, RAW4, RAW5, RAW6, RAW7, RAW8, RAW9 }; // Q8T: Q8 stored in the tiles that `gemm` reads, see there; MX4C: MXFP4 by columns, NemoChonk's second expert matrix; K*, XR4, NV4T, IQ*: see below
+enum { Q8, MX4, F16P, BF16P, Q8T, MX4C, K6, K4T, K5T, K6T, NV4T, I3T, I4T, KR4, KR5, XR4, IQ8T, IQ4T, IQ4XT, K8T, K40T, BFW, RAW0, RAW1, RAW2, K51T, ANYT, ANYP, ANYC, RAW3, RAW4, RAW5, RAW6, RAW7, RAW8, RAW9, RAW10 }; // Q8T: Q8 stored in the tiles that `gemm` reads, see there; MX4C: MXFP4 by columns, NemoChonk's second expert matrix; K*, XR4, NV4T, IQ*: see below
 
 // The K formats of 4-bit files, 4 to 6 bits per weight (see src/qwen4/kq.rs): the low four bits of 32 weights in 16 bytes, byte j
 // holding weights j and j + 16; two bytes per 32 weights to scale them; two f16 per 256 weights of a row; the upper bits.
@@ -79,34 +79,29 @@ DEV u32 iq_two(u32 e) { return (e | e << 6 | e << 12 | e << 18) & 0x03030303u; }
 DEV u32 iq_three(u32 e) { return (e | e << 5) & 0x0707u; }
 // The 32 weights of a block as bytes with their signs: word j has weights 4j .. 4j + 3.
 struct IqBlock { u32 w[8]; };
-template <int FORM> DEV IqBlock iq_bytes(u32x2 idx, u32 sgn, u32 meta) {
+template <int FORM, bool BIAS = false> DEV IqBlock iq_bytes(u32x2 idx, u32 sgn, u32 meta) {
     IqBlock r;
     if constexpr (FORM == 0) {
 #pragma unroll
         for (int g = 0; g < 4; ++g) {
-            u32 i = idx[g >> 1] >> (g & 1) * 16 & 0xFFFFu;
-            // IQ1_M's codebook follows the others: three sizes, -1, 0 and 1, plus an eighth or (the indices after it) minus an eighth
-            const bool one = i >= GRID2_ONE, minus = i >= GRID2_ONE + 2048u;
-            if (minus) i -= 2048u;
-            const u32 e = GRID2[i];
-            const u32 sizes = minus ? 0x0007FFF7u : one ? 0x000901F9u : 0x3C2B1908u;
-            r.w[g * 2] = __builtin_amdgcn_perm(0u, sizes, iq_two(e & 255u));
-            r.w[g * 2 + 1] = __builtin_amdgcn_perm(0u, sizes, iq_two(e >> 8));
+            const u32 i = idx[g >> 1] >> (g & 1) * 16 & 0xFFFFu;
+            // eight's bytes: IQ2_XXS, IQ2_XS, IQ2_S, then IQ1's entries plus and minus an eighth, the index with GRID2_ONE added
+            const u64 v = GRID2X[i];
+            r.w[g * 2] = (u32)v; r.w[g * 2 + 1] = (u32)(v >> 32);
         }
     } else {
         constexpr u32 base = FORM == 2 ? GRID3_X : 0u;
-        constexpr u32 hi = FORM == 2 ? 0x3E342C24u : 0x0F0D0B09u, lo = FORM == 2 ? 0x1C140C04u : 0x07050301u;
 #pragma unroll
-        for (int j = 0; j < 8; ++j) {
-            const u32 e = GRID3[base + (idx[j >> 2] >> (j & 3) * 8 & 255u) + (meta >> (8 + j) & 1u) * 256u];
-            r.w[j] = __builtin_amdgcn_perm(hi, lo, iq_three(e & 63u) | iq_three(e >> 6) << 16);
-        }
+        for (int j = 0; j < 8; ++j)
+            r.w[j] = GRID3X[base + (idx[j >> 2] >> (j & 3) * 8 & 255u) + (meta >> (8 + j) & 1u) * 256u];
     }
-    // minus where the bit of the sign is set. No size is 0, so nothing is carried from byte to byte
+    // minus where the bit of the sign is set. No size is 0, so nothing is carried from byte to byte.
+    // BIAS: weight + 128 at once: the byte 128 + s is (m ^ (128 - t)) + t, with t = 1 where the sign bit is set.
 #pragma unroll
     for (int j = 0; j < 8; ++j) {
         const u32 one = ((sgn >> j * 4 & 15u) * 0x00204081u) & 0x01010101u;
-        r.w[j] = (r.w[j] ^ one * 255u) + one;
+        if constexpr (BIAS) r.w[j] = (r.w[j] ^ (0x80808080u - one)) + one;
+        else r.w[j] = (r.w[j] ^ one * 255u) + one;
     }
     return r;
 }
@@ -197,11 +192,11 @@ DEV void gemv(const u8* w, const u8* s, const f32* x, int group, int rows, Store
 // group goes over its rows twice, four at a time, and the weights come from the cache the second time.
 // Every T uses the same shape and the same order of additions, so a token's result does not depend on its neighbours.
 // 32 weights per lane, LPR lanes x NW waves per row, RW row-steps per group.
-template <int FMT, int T, int LPR, int RW, int NW, bool ACT, class Store>
-DEV void gemvt(const u8* w, const u8* s, const f32* x, int group, int rows, Store store) {
+// `part` and `l`: the group's own memory for it and the thread's number, so that a larger group can do the work of several.
+template <int FMT, int T, int LPR, int RW, int NW, bool ACT, bool NTW = false, class Store>
+DEV void gemvt_in(f32 (&part)[NW][RW * (32 / LPR)][T], int l, const u8* w, const u8* s, const f32* x, int group, int rows, Store store) {
     constexpr int PER = 32 / LPR, K = LPR * 32 * NW;
-    LDS f32 part[NW][RW * PER][T];
-    const int l = tid(), lane = l & 31, wave = l >> 5, sub = lane & (LPR - 1), blk = wave * LPR + sub;
+    const int lane = l & 31, wave = l >> 5, sub = lane & (LPR - 1), blk = wave * LPR + sub;
     constexpr int B = T <= 6 ? T : 4; // tokens past T are computed from token T - 1 and dropped
 #pragma unroll 1
     for (int t0 = 0; t0 < T; t0 += B) {
@@ -220,7 +215,11 @@ DEV void gemvt(const u8* w, const u8* s, const f32* x, int group, int rows, Stor
         f32 acc[B];
         if constexpr (FMT == Q8) {
             const u32x4* wp = (const u32x4*)(w + at * 32);
-            const u32x4 w0 = wp[0], w1 = wp[1];
+            // NTW: stream the weights past the cache when there is one pass over them (T <= 6);
+            // T = 7, 8 read them twice and keep the cached loads for the second pass. Keep x and scales cached.
+            u32x4 w0, w1;
+            if constexpr (NTW && T <= 6) { w0 = __builtin_nontemporal_load(wp); w1 = __builtin_nontemporal_load(wp + 1); }
+            else { w0 = wp[0]; w1 = wp[1]; }
             const f32 sc = (f32)((const f16*)s)[at];
 #pragma unroll
             for (int t = 0; t < B; ++t) acc[t] = 0;
@@ -263,4 +262,9 @@ DEV void gemvt(const u8* w, const u8* s, const f32* x, int group, int rows, Stor
         for (int i = 0; i < NW; ++i) v += part[i][q][t];
         if (row < rows) store(t, row, ACT ? act(v) : v);
     }
+}
+template <int FMT, int T, int LPR, int RW, int NW, bool ACT, bool NTW = false, class Store>
+DEV void gemvt(const u8* w, const u8* s, const f32* x, int group, int rows, Store store) {
+    LDS f32 part[NW][RW * (32 / LPR)][T];
+    gemvt_in<FMT, T, LPR, RW, NW, ACT, NTW>(part, tid(), w, s, x, group, rows, store);
 }

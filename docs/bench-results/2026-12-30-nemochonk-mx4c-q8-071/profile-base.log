@@ -1,0 +1,61 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 0.7 GiB of VRAM, reserving 4.00
+  page-locked 0.8 GiB of RAM in 0.6 s
+  weights loaded after 12.1 s (4.50 GiB in VRAM)
+  page-locked 46.2 GiB of RAM in 18.5 s
+  ready after 120.4 s: 4309 of 14336 experts in VRAM, context up to 524288, prompts in chunks of 16384, 128 us per expert over PCIe
+  reading prompts: this processor takes 2.0 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 7.1 times to calculate, and gets less to do
+pass over 1 token(s), every expert in VRAM, without the output head: 7.42 ms = 7.42 ms per token (0 cold)
+pass over 2 token(s), every expert in VRAM, without the output head: 8.53 ms = 4.27 ms per token (0 cold)
+pass over 3 token(s), every expert in VRAM, without the output head: 9.97 ms = 3.32 ms per token (0 cold)
+pass over 4 token(s), every expert in VRAM, without the output head: 10.97 ms = 2.74 ms per token (0 cold)
+pass over 5 token(s), every expert in VRAM, without the output head: 12.49 ms = 2.50 ms per token (0 cold)
+pass over 6 token(s), every expert in VRAM, without the output head: 14.13 ms = 2.36 ms per token (0 cold)
+pass over 7 token(s), every expert in VRAM, without the output head: 16.11 ms = 2.30 ms per token (0 cold)
+pass over 8 token(s), every expert in VRAM, without the output head: 17.02 ms = 2.13 ms per token (0 cold)
+wide                              4.4 us x  69 =     302 us      0 GB/s
+router (gate + down)              6.5 us x  28 =     183 us   1344 GB/s
+route + mail                      6.5 us x  28 =     181 us      0 GB/s
+GDP projection                   23.6 us x  32 =     756 us   2560 GB/s
+GDP recurrence                    8.9 us x  32 =     285 us      0 GB/s
+GDP output                        5.9 us x  32 =     188 us    853 GB/s
+experts + shared, layer 1        25.4 us x  28 =     711 us   1185 GB/s
+experts + shared, layer 2        26.5 us x  28 =     741 us   1137 GB/s
+merge                             3.5 us x  28 =      97 us      0 GB/s
+latent up                         4.0 us x  28 =     111 us    632 GB/s
+attention projection             10.2 us x   8 =      81 us   1523 GB/s
+attention output                 12.5 us x   8 =     100 us   1072 GB/s
+indexer score + top 2048         44.3 us x   8 =     354 us      0 GB/s
+dot + softmax + values           24.2 us x   8 =     193 us      0 GB/s
+dense up                         18.0 us x   4 =      72 us   2233 GB/s
+dense down                       17.8 us x   4 =      71 us   2249 GB/s
+output head                     957.8 us x   1 =     958 us    893 GB/s
+draft head, one guess           383.3 us x   0 =       0 us      0 GB/s
+sum 5.38 ms per token
+all GDP projections, one after another         1935 MB    801 GB/s
+output head                                     856 MB    882 GB/s
+output head memory, as 14 matrices              842 MB    791 GB/s
+expert arena at 0.0 GiB, as 14 matrices         842 MB    793 GB/s
+expert arena at 3.8 GiB, as 14 matrices         842 MB    791 GB/s
+expert arena at 7.6 GiB, as 14 matrices         842 MB    791 GB/s
+wide                              237 us x 138 =    32.7 ms    0.0 T mult-adds/s
+gate                              329 us x  56 =    18.4 ms   19.6 T mult-adds/s
+latent down                       196 us x  56 =    11.0 ms   24.7 T mult-adds/s
+route                              31 us x  56 =     1.7 ms    0.0 T mult-adds/s
+GDP projection                   2857 us x  64 =   182.8 ms   40.8 T mult-adds/s
+GDP convolution                   178 us x  64 =    11.4 ms    0.0 T mult-adds/s
+GDP recurrence                    618 us x  64 =    39.6 ms    0.0 T mult-adds/s
+GDP norm                           22 us x  64 =     1.4 ms    0.0 T mult-adds/s
+GDP output                        261 us x  64 =    16.7 ms   37.0 T mult-adds/s
+attention, all of it             6619 us x  16 =   105.9 ms    0.0 T mult-adds/s
+shared expert 1                   724 us x  56 =    40.5 ms   35.6 T mult-adds/s
+shared expert 2                   684 us x  56 =    38.3 ms   37.7 T mult-adds/s
+latent up                         135 us x  56 =     7.6 ms   35.8 T mult-adds/s
+dense up                         2004 us x   8 =    16.0 ms   38.6 T mult-adds/s
+dense down                       2244 us x   8 =    18.0 ms   34.5 T mult-adds/s
+routed experts, 128 each         6133 us x  56 =   343.4 ms   21.0 T mult-adds/s
+  128 tokens per group           5099 us x   0 =     0.0 ms   25.3 T mult-adds/s
+routed experts, 40 each          3336 us x   0 =     0.0 ms   12.1 T mult-adds/s
+  128 tokens per group           3397 us x   0 =     0.0 ms   11.9 T mult-adds/s
+merge                              31 us x  56 =     1.7 ms    0.0 T mult-adds/s
+sum 0.89 s for 4096 tokens = 4617 tok/s
+Warning: Resource leak detected by SharedSignalPool, 18996 Signals leaked.

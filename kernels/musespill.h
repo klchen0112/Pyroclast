@@ -286,6 +286,9 @@ KERNEL_OF(32 * PA, p_attn_s, AttnArgsS) {
             }
         }
         barrier();
+#if RDNA2
+        if (w < seen) four_chances<true>(ex, chances, fades, w, n, i0, lo, top, down[w], m, sum);
+#else
         if (w < seen) {
             f32x8 s = ex[w][0][n];
 #pragma unroll
@@ -329,6 +332,7 @@ KERNEL_OF(32 * PA, p_attn_s, AttnArgsS) {
             if (!half) chances[w][r] = to;
 #endif
         }
+#endif
         barrier();
 #pragma unroll
         for (int t = 0; t < PA; ++t) if (t < seen) {

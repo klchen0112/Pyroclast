@@ -1,0 +1,18 @@
+date: 2026-12-27T01:28:57+01:00
+uname: Linux 7900xtx 7.0.0-48-generic #48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026 x86_64 GNU/Linux
+RAM speed: 3600 MT/s (user-reported; see host-ram-bw-3600.txt for raw read)
+CPU(s):                                  16
+Model name:                              AMD Ryzen 7 3700X 8-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      8
+Socket(s):                               1
+CPU(s) scaling MHz:                      66%
+CPU max MHz:                             4426.6670
+CPU min MHz:                             560.0000
+L3 cache:                                32 MiB (2 instances)
+               total        used        free      shared  buff/cache   available
+Mem:            60Gi       6.3Gi        51Gi       125Mi       4.1Gi        54Gi
+Swap:          8.0Gi          0B       8.0Gi
+binary: 47e555dc81b512a45a4c378034015489778c2a5f55a1dce2c496c7eefa8947d1  target/release/pyroclast
+pyroclast 0.6.1
+mount: /dev/sdb2 ntfs3 /run/media/nicky/5EF29FE2F29FBD29

@@ -81,7 +81,9 @@ fn api() -> &'static Api { API.get().expect("hip::init was not called") }
 fn ck(r: i32, what: &str) {
     if r != 0 {
         let s = unsafe { CStr::from_ptr((api().hipGetErrorString)(r)) }.to_string_lossy();
-        let several = match GPU.get() { Some(g) if r == 719 && std::env::var_os("HIP_VISIBLE_DEVICES").is_none() && g.siblings > 1 => format!("\nThis PC has {} AMD graphics units. On one such PC this went away once HIP saw only the card: set the environment variable HIP_VISIBLE_DEVICES to {}.", g.siblings, g.index), _ => String::new() };
+        // at a start with much page-locked RAM that is the first suspect, and the next start will lock less
+        if let Some((had, most)) = if r == 719 { crate::pins::gave_up() } else { None } { panic!("HIP {what} failed: {s} ({r})\n{}{}", less(had, most), several()); }
+        let several = if r == 719 { several() } else { String::new() };
         let hint = if r == 719 && crate::mem::MUCH.load(std::sync::atomic::Ordering::Relaxed) { "\nIf this happens at every start: some PCs do not cope with so much page-locked RAM. Set the environment variable PYROCLAST_LOCK to the most GiB to\nlock, for example 16, or 0. That is slower, but the answers are as good." } else { "" };
         panic!("HIP {what} failed: {s} ({r}){several}{hint}");
     }
@@ -89,8 +91,22 @@ fn ck(r: i32, what: &str) {
 fn try_ck(r: i32, what: &str) -> Result<(), String> {
     if r == 0 { return Ok(()); }
     let s = unsafe { CStr::from_ptr((api().hipGetErrorString)(r)) }.to_string_lossy().into_owned();
-    Err(format!("HIP {what}: {s} ({r})"))
+    let more = if r == 719 { crate::pins::gave_up() } else { None }.map_or(String::new(), |(had, most)| format!("\n{}{}", less(had, most), several()));
+    Err(format!("HIP {what}: {s} ({r}){more}"))
 }
+/// Another suspect if the driver gives up: more than one graphics unit, the card and the one inside the processor.
+fn several() -> String {
+    match GPU.get() { Some(g) if g.siblings > 1 && std::env::var_os("HIP_VISIBLE_DEVICES").is_none() => format!("\nThis PC has {} AMD graphics units. On one such PC this went away once HIP saw only the card: set the environment variable HIP_VISIBLE_DEVICES to {}.", g.siblings, g.index), _ => String::new() }
+}
+/// `most`: None if there is nothing left that could stay unlocked.
+fn less(had: f64, most: Option<f64>) -> String {
+    match most {
+        Some(most) => format!("The graphics driver gave up with {had:.1} GiB of RAM page-locked, which is too much on some PCs. Pyroclast has noted that and will lock at most {most:.1} GiB\non this PC: please start the model again. Reading gets a little slower that way, the answers are as good."),
+        None => format!("The graphics driver gave up with {had:.1} GiB of RAM page-locked. The graphics card reads all of that by itself, so Pyroclast cannot lock less: starting again will hardly help.\nWith a Qwen4 model the option --table disk does, because its word table then stays on the SSD. Otherwise a smaller model file is needed."),
+    }
+}
+/// For tests: as if HIP had returned this error.
+pub fn pretend(r: i32) { ck(r, "nothing, for a test") }
 
 /// Finds the ROCm folder: PYROCLAST_ROCM, or `rocm-10.2` (Windows) / `rocm` (Linux) beside any parent folder of the program; on Linux then
 /// /opt/rocm and what HIP_PATH or ROCM_PATH name. Not so on Windows: these often name an older ROCm, and the driver brings a library that fits.
@@ -114,7 +130,7 @@ fn hip_library_in(dir: &Path) -> Option<PathBuf> {
 
 /// (chip, NemoChonk's kernels, Qwen4's, probe kernels, Qwen4's for 4-bit files, Muse's, Qwen4's for files with NVFP4 experts, Qwen4's for
 /// 3-bit files, Qwen4's for files with experts in i-quants, Qwen4's for files with mixed experts, DeepSeek's, and so on as the functions of `Gpu` say, plus Qwen4 DFlash2), one entry per chip build.rs compiled for.
-type Code = (&'static str, &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8]);
+type Code = (&'static str, &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8], &'static [u8]);
 static CODES: &[Code] = include!(concat!(env!("OUT_DIR"), "/codes.rs"));
 
 /// `siblings`: how many graphics units HIP sees, with this one.
@@ -168,15 +184,26 @@ impl Gpu {
     pub fn qwen4g(&self) -> &'static [u8] { self.codes().unwrap().15 }
     /// DeepSeek with experts in IQ1_S, IQ2_S or IQ3_XXS, see deepseek/raw.rs
     pub fn deepseekm(&self) -> &'static [u8] { self.codes().unwrap().16 }
+    /// Gemma 4's: 31B, and 26B-A4B
+    pub fn gemma(&self) -> &'static [u8] { self.codes().unwrap().18 }
+    pub fn gemmax(&self) -> &'static [u8] { self.codes().unwrap().19 }
+    /// and their draft models'
+    pub fn gemmad(&self, experts: bool) -> &'static [u8] { let c = self.codes().unwrap(); if experts { c.21 } else { c.20 } }
     /// Qwen4 DFlash2 draft model.
-    pub fn qwen4d(&self) -> &'static [u8] { self.codes().unwrap().18 }
+    pub fn qwen4d(&self) -> &'static [u8] { self.codes().unwrap().22 }
     pub fn probe(&self) -> &'static [u8] { self.codes().unwrap().3 }
 }
 /// The card to use: the wanted one, else the largest supported one, graphics inside a processor last.
 fn choose(want: Option<usize>, all: Vec<Gpu>, built: impl Fn(&str) -> bool) -> Result<Gpu, String> {
-    let list = all.iter().map(|g| format!("\n  --gpu {}  {} ({}, {:.0} GiB){}", g.index, g.name, g.chip, g.total as f64 / (1u64 << 30) as f64, if built(&g.chip) { "" } else { "  not supported" })).collect::<String>();
+    // a build is for the cards of the PC it was made on, unless PYROCLAST_CHIPS said otherwise
+    let known = |c: &str| env!("PYROCLAST_ALL_CHIPS").split(',').any(|k| k == c);
+    let missing = all.iter().find(|g| want.map_or(true, |n| n == g.index as usize) && !built(&g.chip) && known(&g.chip)).map(|g| g.chip.clone());
+    let list = all.iter().map(|g| format!("\n  --gpu {}  {} ({}, {:.0} GiB){}", g.index, g.name, g.chip, g.total as f64 / (1u64 << 30) as f64, if built(&g.chip) { "" } else if known(&g.chip) { "  not in this build" } else { "  not supported" })).collect::<String>();
     let chips = CODES.iter().map(|c| c.0).collect::<Vec<_>>().join(", ");
-    let none = || format!("no supported graphics card. This program has GPU code for {chips} (RDNA 2, 3 and 4). Found:{}", if list.is_empty() { " no AMD card at all" } else { &list });
+    let none = || match &missing {
+        Some(c) => format!("this program was built for {chips} only, not for the card in this PC. Set PYROCLAST_CHIPS={c} and run cargo build --release again. Found:{list}"),
+        None => format!("no supported graphics card. This program has GPU code for {chips} (Pyroclast supports RDNA 2, 3 and 4). Found:{}", if list.is_empty() { " no AMD card at all" } else { &list }),
+    };
     match want {
         Some(n) => {
             let g = all.into_iter().find(|g| g.index as usize == n).ok_or_else(|| format!("--gpu {n}: there is no such card. Found:{list}"))?;
@@ -186,9 +213,10 @@ fn choose(want: Option<usize>, all: Vec<Gpu>, built: impl Fn(&str) -> bool) -> R
     }
 }
 
-/// Whether these are RDNA 2 cards only. The numbers are Linux's gfx_target_version: 100300 for gfx1030, 0 for a processor.
+/// Whether the cards that Pyroclast can use are all RDNA 2. The numbers are Linux's gfx_target_version: 100300 for gfx1030, 0 for a processor.
+/// Older graphics do not count: Pyroclast never takes them, and many Ryzens have some inside (90012).
 #[cfg(any(test, not(windows)))]
-fn only_rdna2(versions: &[u32]) -> bool { let mut v = versions.iter().filter(|&&v| v > 0).peekable(); v.peek().is_some() && v.all(|v| v / 100 == 1003) }
+fn only_rdna2(versions: &[u32]) -> bool { let mut v = versions.iter().filter(|&&v| v >= 100300).peekable(); v.peek().is_some() && v.all(|v| v / 100 == 1003) }
 /// On Linux, prompts hung on an RDNA 2 card in most runs, but in none of ten with a single hardware queue (issue 32; the cause is not known).
 /// The runtime reads this when it is loaded. Someone's own setting stays.
 #[cfg(not(windows))]
@@ -198,9 +226,11 @@ fn settle_queues() {
     let v: Vec<u32> = nodes.flatten().filter_map(|n| std::fs::read_to_string(n.path().join("properties")).ok()?.lines().find_map(|l| l.strip_prefix("gfx_target_version ")?.trim().parse().ok())).collect();
     if only_rdna2(&v) { std::env::set_var("GPU_MAX_HW_QUEUES", "1"); eprintln!("  RDNA 2 on Linux: one hardware queue, because prompts can hang with more (GPU_MAX_HW_QUEUES changes it)"); }
 }
+/// Whether all streams share one hardware queue (Linux; on Windows a record is what sends off the work before it): then an event recorded after a copy holds up the kernels of every stream until the copy is done.
+pub fn one_queue() -> bool { static ONE: OnceLock<bool> = OnceLock::new(); *ONE.get_or_init(|| cfg!(target_os = "linux") && std::env::var("GPU_MAX_HW_QUEUES").is_ok_and(|v| v.trim() == "1")) }
 #[cfg(test)]
 #[test] fn finds_rdna2_alone() {
-    for (v, want) in [(&[0, 100300][..], true), (&[0, 100302, 100301], true), (&[0, 110000], false), (&[0, 100300, 110000], false), (&[0, 120001], false), (&[0, 90010], false), (&[0], false), (&[], false)] { assert_eq!(only_rdna2(v), want, "{v:?}"); }
+    for (v, want) in [(&[0, 100300][..], true), (&[0, 100302, 100301], true), (&[0, 110000], false), (&[0, 100300, 110000], false), (&[0, 120001], false), (&[0, 90010], false), (&[90012, 100301], true), (&[90012, 110000], false), (&[0], false), (&[], false)] { assert_eq!(only_rdna2(v), want, "{v:?}"); }
 }
 pub fn init(want: Option<usize>) -> Result<(), String> {
     if API.get().is_some() { return Ok(()); }
@@ -234,11 +264,21 @@ pub fn init(want: Option<usize>) -> Result<(), String> {
         let _ = API.set(a);
         try_ck((api().hipInit)(0), "hipInit")?;
         let _ = GPU.set(choose(want, Gpu::all(), |chip| CODES.iter().any(|c| c.0 == chip))?);
+        #[cfg(not(windows))]
+        if gpu().chip.starts_with("gfx103") && std::env::var_os("GPU_MAX_HW_QUEUES").is_none() { eprintln!("  RDNA 2 on Linux: if a prompt hangs, set the environment variable GPU_MAX_HW_QUEUES to 1 and start again"); }
         try_ck((api().hipSetDevice)(gpu().index), "hipSetDevice")?;
         (api().hipFree)(null_mut()); // warms up the context: the first hipMemGetInfo can fail without it
     }
     Ok(())
 }
+
+/// Whether reading a prompt may copy busy experts from the staging ring to slots of their own size, inside the card. Only files with experts of
+/// several sizes need that; others swap slot numbers. PYROCLAST_CARD_COPIES=off leaves it out, and the experts come from RAM again: with these copies an
+/// RX 6800 XT under Windows dropped off the PCIe bus within minutes, without them it did not. The cause is not known.
+pub fn card_copies() -> bool { static ON: OnceLock<bool> = OnceLock::new(); *ON.get_or_init(|| copies(std::env::var("PYROCLAST_CARD_COPIES").ok().as_deref())) }
+fn copies(asked: Option<&str>) -> bool { !matches!(asked.map(str::trim), Some("off" | "0")) }
+#[cfg(test)]
+#[test] fn copies_unless_switched_off() { for (asked, want) in [(None, true), (Some(""), true), (Some("on"), true), (Some("off"), false), (Some("0"), false)] { assert_eq!(copies(asked), want, "{asked:?}"); } }
 
 /// Every thread that calls HIP binds the device once.
 pub fn bind_thread() { ck(unsafe { (api().hipSetDevice)(gpu().index) }, "hipSetDevice"); }
@@ -258,8 +298,10 @@ pub fn free(p: Ptr) { ck(unsafe { (api().hipFree)(p as H) }, "hipFree"); }
 
 /// The groups (tokens, weight rows) of a prompt's multiplication, and whether neighbouring groups go along the rows: then they share the
 /// tokens they read, otherwise the weights. The shorter side goes first, so that the groups that run at once share both.
-pub fn tiles(tokens: usize, rows: usize) -> ((u32, u32), bool) {
-    let (t, r) = (tokens.div_ceil(128) as u32, rows.div_ceil(128) as u32);
+pub fn tiles(tokens: usize, rows: usize) -> ((u32, u32), bool) { tiles_of(tokens, rows, 128, 128) }
+/// The same for groups of `tt` tokens x `rr` rows.
+pub fn tiles_of(tokens: usize, rows: usize, tt: usize, rr: usize) -> ((u32, u32), bool) {
+    let (t, r) = (tokens.div_ceil(tt) as u32, rows.div_ceil(rr) as u32);
     if r <= 2 * t { ((r, t), true) } else { ((t, r), false) }
 }
 
@@ -330,6 +372,14 @@ impl Event {
     pub fn free(self) { ck(unsafe { (api().hipEventDestroy)(self.0) }, "hipEventDestroy"); }
     pub fn wait(&self) { ck(unsafe { (api().hipEventSynchronize)(self.0) }, "hipEventSynchronize"); }
 }
+/// A set of events freed when it goes out of scope, also on an error.
+pub struct Events<const N: usize>(pub [Event; N]);
+impl<const N: usize> Events<N> {
+    pub fn new() -> Self { Events(std::array::from_fn(|_| Event::new())) }
+}
+impl<const N: usize> Drop for Events<N> {
+    fn drop(&mut self) { for e in self.0 { e.free(); } }
+}
 
 /// An event that is recorded again and again while others still wait for it. On Linux several take turns, so that none is recorded again
 /// while it is pending and `record` does not have to wait; on Windows it is a single one.
@@ -399,13 +449,30 @@ unsafe impl Send for Module {}
 unsafe impl Sync for Module {}
 impl Module {
     pub fn load(code: &[u8]) -> Result<Module, String> {
+        // A build with PYROCLAST_KERNELS embeds the kernels it did not build empty; say so instead of a HIP error.
+        if code.is_empty() {
+            let included = match gpu().codes() {
+                Some(c) => [("nemochonk", c.1), ("qwen4", c.2), ("probe", c.3), ("qwen4k", c.4), ("muse", c.5), ("qwen4n", c.6), ("qwen4k3", c.7), ("qwen4i", c.8), ("qwen4km", c.9), ("deepseek", c.10), ("qwen4f", c.11), ("qwen4a", c.12), ("nemochonka", c.13), ("nemochonki", c.14), ("qwen4g", c.15), ("deepseekm", c.16), ("nemochonkm", c.17)]
+                    .iter().filter(|(_, code)| !code.is_empty()).map(|(name, _)| *name).collect::<Vec<_>>().join(", "),
+                None => String::new(),
+            };
+            return Err(format!("this build does not contain the GPU kernels for this model: it was built with PYROCLAST_KERNELS (included: {included}). Rebuild without PYROCLAST_KERNELS, or add the kernels this model needs"));
+        }
         let mut m = null_mut();
         try_ck(unsafe { (api().hipModuleLoadData)(&mut m, code.as_ptr() as _) }, "hipModuleLoadData")?;
         Ok(Module(m))
     }
+    /// A kernel that not every build of a model's kernels has.
+    pub fn find(&self, name: &str) -> Option<Kernel> {
+        let (mut f, name) = (null_mut(), CString::new(name).unwrap());
+        (unsafe { (api().hipModuleGetFunction)(&mut f, self.0, name.as_ptr()) } == 0 && !f.is_null()).then_some(Kernel(f))
+    }
     pub fn get(&self, name: &str) -> Kernel {
-        let c = CString::new(name).unwrap();
-        let mut f = null_mut();
+        // A prompt's kernel may have a twin that gives the same numbers sooner (`gemm_ahead` in kernels/gemm.h). PYROCLAST_AHEAD=0 leaves it out.
+        if name.starts_with("p_") && std::env::var("PYROCLAST_AHEAD").as_deref() != Ok("0") {
+            if let Some(twin) = self.find(&format!("{name}_ahead")) { return twin; }
+        }
+        let (mut f, c) = (null_mut(), CString::new(name).unwrap());
         ck(unsafe { (api().hipModuleGetFunction)(&mut f, self.0, c.as_ptr()) }, name);
         Kernel(f)
     }

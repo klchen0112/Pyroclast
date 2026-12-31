@@ -4,14 +4,19 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../img/versions-dark.svg">
-  <img src="../img/versions-light.svg" width="880" alt="Pyroclast 0.5.12 against 0.5.5. Reading, average of four prompt lengths: NemoChonk 95B 0%. Writing: NemoChonk 95B +5%. All numbers are in the tables below.">
+  <img src="../img/versions-light.svg" width="880" alt="Pyroclast 0.6.3 against 0.6.25. Reading, average of four prompt lengths: NemoChonk 95B +2%, Qwen4 4-bit +10%, Qwen4 8-bit +7%, Qwen4 3-bit +9%, Muse Glimmer 4-bit +2%, Muse Glimmer 3-bit +2%. Writing: NemoChonk 95B +2%, Qwen4 4-bit +6%, Qwen4 8-bit +4%, Qwen4 3-bit +8%, Muse Glimmer 4-bit +2%, Muse Glimmer 3-bit +4%.">
 </picture>
 
 ## What each version brought
 
 | Version | In short | Speed on this PC |
 | --- | --- | --- |
-| **0.6.2** | [NemoChonk in 2 and 3 bits](../MODELS.md#nemochonk-in-2-and-3-bits-gsq-rco), a fix for short questions in NemoChonk chats of more than 163,000 tokens, old parts of a Muse Glimmer chat in RAM | [writes NemoChonk 2% faster](../bench-results/v0.6.2/README.md) |
+| **0.6.7** | [Muse Glimmer reads faster](../bench-results/v0.6.7/README.md), and [long thoughts leave room for the answer](../USAGE.md#thoughts-and-max_tokens) | reads with Muse Glimmer INT4 about 22% faster at 32 tokens and 4 to 5% at longer prompts, and much faster on RX 6000 cards; the others as before |
+| 0.6.6 | [faster with experts on the SSD](../bench-results/v0.6.6/README.md#experts-on-the-ssd-who-gives-up-a-place-in-ram), and [no crash any more with models that take nearly all RAM](../bench-results/v0.6.6/README.md#the-crash-with-nearly-all-ram-page-locked) | writes Qwen3.8-Flash-Next 8 to 19% faster as with 32 GB of RAM and 3 to 4% as with 64 GB; the others as before |
+| 0.6.5 | [LAN access by a switch](../USAGE.md#start-options), [Docker](../DOCKER.md), and [speedups from other people](../bench-results/v0.6.5/README.md) | reads short messages with Muse Glimmer about 60% faster and writes NemoChonk about 1% faster, its 2- and 3-bit files 3 to 27%; more on RX 6000 and RX 9000 cards |
+| 0.6.4 | [faster with experts on the SSD](../bench-results/v0.6.4/README.md#experts-on-the-ssd), [learns which experts your chats use](../USAGE.md#experts-that-your-chats-use), and [Qwen4 in 3 and 4 bits is as fast as before 0.6.3 again](../bench-results/v0.6.4/README.md#the-slowdown-of-063) on processors without AVX-512 | writes Qwen4 1 to 3%, Qwen3.8-Flash-Next 5% and DeepSeek 4% faster; Qwen3.8-Flash-Next as with 64 GB of RAM 29% faster |
+| 0.6.3 | [faster prompts and better guesses](../bench-results/v0.6.3/README.md); [much shorter builds](../DEVELOPMENT.md) | reads Qwen4 4 to 11% faster and writes it 4 to 8% faster; writes Muse Glimmer 2 to 7% faster |
+| 0.6.2 | [NemoChonk in 2 and 3 bits](../MODELS.md#nemochonk-in-2-and-3-bits-gsq-rco), a fix for short questions in NemoChonk chats of more than 163,000 tokens, old parts of a Muse Glimmer chat in RAM | [writes NemoChonk 2% faster](../bench-results/v0.6.2/README.md) |
 | 0.6.1 | [a page in the browser](../USAGE.md#page-in-the-browser), [several agents at once](../USAGE.md#several-agents-at-once), any finetune of three model families, downloads | [the same with one chat](../bench-results/2026-12-26-page-and-downloads/README.md); six agents get about twice as much in total; Muse Glimmer [on a full card](../bench-results/2026-12-26-muse-full-card/README.md) writes 46% faster after 40,000 tokens and reads large pictures 7 to 9 times as fast |
 | 0.5.12 | [a faster search in very long chats](../bench-results/2026-12-25-nemochonk-deep-search/README.md) and [a faster start](../bench-results/2026-12-25-nemochonk-first-words/README.md) for NemoChonk | writes NemoChonk 5% faster; reads it 23 to 28% faster in chats of more than 284,000 tokens |
 | 0.5.11 | [Muse Glimmer in 3 bits](../MODELS.md#the-3-bit-file), for cards with 16 GB; [faster in long chats](../bench-results/v0.5.11/README.md); DeepSeek's attention on the matrix units | writes Muse Glimmer INT4 23 to 26% faster after 59,000 tokens and reads it 10 to 13% faster; reads long prompts with DeepSeek 8 to 16% faster |
@@ -40,6 +45,11 @@ Everything in detail: [changelog](../../CHANGELOG.md). `pyroclast --version` tel
 Tokens per second, in brackets the change against the measured version before. Versions 0.4.0 to 0.5.1 run the same code on the graphics card as 0.3.0
 for the models that were there before, so they were not measured. 0.5.3 runs the same as 0.5.2; NemoChonk and 4-bit Qwen4 were compared side by side and are as fast.
 
+0.6.4 to 0.6.7 have no published BetterBench runs yet, so the chart and the tables show 0.6.3. Their speeds in the list above come from direct comparisons ([0.6.4](../bench-results/v0.6.4/README.md), [0.6.5](../bench-results/v0.6.5/README.md), [0.6.6](../bench-results/v0.6.6/README.md), [0.6.7](../bench-results/v0.6.7/README.md)).
+
+0.6.3 came after 0.6.25 and was run against it on the same day, with all files but those of Qwen3.8-Flash-Next and DeepSeek V4.1 Flash. For these two, the numbers of 0.5.8 and 0.5.11 stay.
+Of NemoChonk the middle one of three runs is shown.
+
 0.6.2 was not run with BetterBench: NemoChonk was [compared directly with 0.6.1](../bench-results/v0.6.2/README.md).
 
 0.6.1 was not run with BetterBench: ten models were [compared directly with 0.5.12](../bench-results/2026-12-26-page-and-downloads/README.md) and are as fast.
@@ -57,11 +67,18 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 <!-- versions: filled in by tools/readme_art.py -->
 
-**0.5.12 against 0.5.5**
+**0.6.3 against 0.6.25**
 
 | Model | Writes | Reads, average of 2K to 32K | First token |
 | --- | ---: | ---: | ---: |
-| NemoChonk 95B | 196.1 → 205.0 (+5%) | 5,013 → 5,001 (0%) | 169 → 163 ms |
+| NemoChonk 95B | 220.2 → 224.6 (+2%) | 5,063 → 5,175 (+2%) | 165 → 163 ms |
+| Qwen4 4-bit | 287.2 → 305.6 (+6%) | 6,625 → 7,287 (+10%) | 125 → 105 ms |
+| Qwen4 8-bit | 202.0 → 211.1 (+4%) | 6,125 → 6,550 (+7%) | 177 → 176 ms |
+| Qwen4 3-bit | 300.8 → 323.8 (+8%) | 6,691 → 7,309 (+9%) | 125 → 112 ms |
+| Muse Glimmer 4-bit | 173.0 → 177.0 (+2%) | 1,619 → 1,650 (+2%) | 139 → 134 ms |
+| Muse Glimmer 3-bit | 232.5 → 241.2 (+4%) | 1,513 → 1,548 (+2%) | 152 → 137 ms |
+| Qwen4 35B-A3B Unbound | 298.9 → 311.1 (+4%) | 6,600 → 7,240 (+10%) | 128 → 114 ms |
+| Muse Glimmer 30B, INT4 | 213.0 → 227.1 (+7%) | 1,611 → 1,658 (+3%) | 138 → 129 ms |
 
 
 
@@ -69,7 +86,9 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.12** | 205.0 (+5%) | 4,094 (−6%) | 5,205 (+1%) | 5,397 (+2%) | 5,306 (+1%) | 163 ms |
+| **0.6.3** | 224.6 (+2%) | 4,485 (+4%) | 5,315 (+2%) | 5,495 (+2%) | 5,404 (+1%) | 163 ms |
+| 0.6.25 | 220.2 (+7%) | 4,299 (+5%) | 5,226 (0%) | 5,398 (0%) | 5,327 (0%) | 165 ms |
+| 0.5.12 | 205.0 (+5%) | 4,094 (−6%) | 5,205 (+1%) | 5,397 (+2%) | 5,306 (+1%) | 163 ms |
 | 0.5.5 | 196.1 (+4%) | 4,364 (+4%) | 5,141 (+1%) | 5,295 (+1%) | 5,253 (0%) | 169 ms |
 | 0.5.4 | 189.2 (−2%) | 4,189 (−5%) | 5,092 (−1%) | 5,258 (−1%) | 5,232 (0%) | 173 ms |
 | 0.5.2 | 193.8 (+1%) | 4,398 (+1%) | 5,149 (−1%) | 5,311 (−1%) | 5,247 (−1%) | 163 ms |
@@ -82,7 +101,9 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.5** | 297.9 (+5%) | 5,568 (+5%) | 6,798 (0%) | 7,126 (0%) | 7,031 (+1%) | 136 ms |
+| **0.6.3** | 305.6 (+6%) | 6,138 (+11%) | 7,500 (+10%) | 7,779 (+9%) | 7,731 (+11%) | 105 ms |
+| 0.6.25 | 287.2 (−4%) | 5,542 (0%) | 6,823 (0%) | 7,138 (0%) | 6,995 (−1%) | 125 ms |
+| 0.5.5 | 297.9 (+5%) | 5,568 (+5%) | 6,798 (0%) | 7,126 (0%) | 7,031 (+1%) | 136 ms |
 | 0.5.4 | 283.9 (+1%) | 5,307 (−2%) | 6,804 (−2%) | 7,154 (−1%) | 6,995 (−1%) | 137 ms |
 | 0.5.2 | 282.2 (−1%) | 5,392 (−2%) | 6,943 (+1%) | 7,238 (+1%) | 7,092 (+1%) | 122 ms |
 | 0.3.0 | 284.0 (+1%) | 5,481 (+3%) | 6,841 (+3%) | 7,159 (+4%) | 7,024 (+4%) | 130 ms |
@@ -94,7 +115,9 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.5** | 203.4 (+6%) | 4,744 (−3%) | 6,173 (0%) | 6,786 (0%) | 6,677 (0%) | 181 ms |
+| **0.6.3** | 211.1 (+4%) | 4,910 (+4%) | 6,665 (+6%) | 7,345 (+8%) | 7,279 (+8%) | 176 ms |
+| 0.6.25 | 202.0 (−1%) | 4,718 (−1%) | 6,259 (+1%) | 6,798 (0%) | 6,727 (+1%) | 177 ms |
+| 0.5.5 | 203.4 (+6%) | 4,744 (−3%) | 6,173 (0%) | 6,786 (0%) | 6,677 (0%) | 181 ms |
 | 0.5.4 | 191.9 (0%) | 4,900 (0%) | 6,161 (−2%) | 6,808 (−1%) | 6,660 (−1%) | 179 ms |
 | 0.5.2 | 192.4 (+1%) | 4,887 (+3%) | 6,278 (0%) | 6,850 (0%) | 6,718 (0%) | 165 ms |
 | 0.3.0 | 191.4 (+1%) | 4,742 (0%) | 6,274 (+3%) | 6,819 (+4%) | 6,720 (+5%) | 178 ms |
@@ -106,15 +129,26 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.5** | 305.2 (+5%) | 5,611 (+2%) | 6,885 (+1%) | 7,201 (0%) | 7,066 (0%) | 127 ms |
+| **0.6.3** | 323.8 (+8%) | 6,085 (+11%) | 7,456 (+8%) | 7,883 (+9%) | 7,811 (+10%) | 112 ms |
+| 0.6.25 | 300.8 (−1%) | 5,505 (−2%) | 6,891 (0%) | 7,241 (+1%) | 7,127 (+1%) | 125 ms |
+| 0.5.5 | 305.2 (+5%) | 5,611 (+2%) | 6,885 (+1%) | 7,201 (0%) | 7,066 (0%) | 127 ms |
 | 0.5.4 | 291.5 (−3%) | 5,527 (−3%) | 6,848 (−1%) | 7,176 (−1%) | 7,075 (−1%) | 130 ms |
 | 0.5.2 | 301.6 | 5,711 | 6,893 | 7,252 | 7,122 | 132 ms |
+
+**Qwen3.8-Flash-Next**
+
+| Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **0.5.8** | 89.7 (+12%) | 1,467 (+8%) | 2,886 (+2%) | 3,250 (+2%) | 3,260 (+2%) | 496 ms |
+| 0.5.7 | 80.1 | 1,364 | 2,837 | 3,190 | 3,191 | 495 ms |
 
 **Muse Glimmer 4-bit**
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.11** | 165.1 (−3%) | 1,595 (+10%) | 1,603 (+7%) | 1,586 (+8%) | 1,503 (+8%) | 162 ms |
+| **0.6.3** | 177.0 (+2%) | 1,662 (0%) | 1,682 (+3%) | 1,663 (+2%) | 1,593 (+2%) | 134 ms |
+| 0.6.25 | 173.0 (+5%) | 1,654 (+4%) | 1,640 (+2%) | 1,625 (+2%) | 1,557 (+4%) | 139 ms |
+| 0.5.11 | 165.1 (−3%) | 1,595 (+10%) | 1,603 (+7%) | 1,586 (+8%) | 1,503 (+8%) | 162 ms |
 | 0.5.4 | 170.7 (0%) | 1,452 (−2%) | 1,500 (0%) | 1,468 (0%) | 1,392 (0%) | 162 ms |
 | 0.5.2 | 171.0 (+2%) | 1,479 (−1%) | 1,499 (−2%) | 1,475 (−2%) | 1,398 (−2%) | 159 ms |
 | 0.3.0 | 167.2 (+2%) | 1,496 (+1%) | 1,536 (+3%) | 1,504 (+1%) | 1,423 (+3%) | 161 ms |
@@ -124,14 +158,21 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.11** | 240.3 | 1,535 | 1,534 | 1,503 | 1,435 | 141 ms |
+| **0.6.3** | 241.2 (+4%) | 1,576 (+2%) | 1,569 (+2%) | 1,554 (+3%) | 1,494 (+2%) | 137 ms |
+| 0.6.25 | 232.5 (−3%) | 1,544 (+1%) | 1,535 (0%) | 1,516 (+1%) | 1,457 (+2%) | 152 ms |
+| 0.5.11 | 240.3 | 1,535 | 1,534 | 1,503 | 1,435 | 141 ms |
 
-**Qwen3.8-Flash-Next**
+**Gemma 4 26B**
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.8** | 89.7 (+12%) | 1,467 (+8%) | 2,886 (+2%) | 3,250 (+2%) | 3,260 (+2%) | 496 ms |
-| 0.5.7 | 80.1 | 1,364 | 2,837 | 3,190 | 3,191 | 495 ms |
+| **0.7.0** | 384.1 | 5,847 | 6,510 | 6,166 | 5,208 | 99 ms |
+
+**Gemma 4 31B**
+
+| Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **0.7.0** | 158.9 | 1,108 | 1,134 | 1,098 | 978 | 206 ms |
 
 **DeepSeek V4.1 Flash**
 
@@ -145,7 +186,9 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.5** | 291.8 (+2%) | 5,518 (0%) | 6,763 (0%) | 7,097 (0%) | 6,974 (+1%) | 134 ms |
+| **0.6.3** | 311.1 (+4%) | 6,055 (+11%) | 7,404 (+10%) | 7,802 (+9%) | 7,699 (+9%) | 114 ms |
+| 0.6.25 | 298.9 (+2%) | 5,452 (−1%) | 6,752 (0%) | 7,142 (+1%) | 7,054 (+1%) | 128 ms |
+| 0.5.5 | 291.8 (+2%) | 5,518 (0%) | 6,763 (0%) | 7,097 (0%) | 6,974 (+1%) | 134 ms |
 | 0.5.4 | 286.3 (0%) | 5,518 (+1%) | 6,737 (−2%) | 7,103 (−1%) | 6,934 (−2%) | 136 ms |
 | 0.5.2 | 287.0 | 5,467 | 6,907 | 7,205 | 7,059 | 136 ms |
 
@@ -153,7 +196,9 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 | Version | Writes | Reads 2K | Reads 8K | Reads 16K | Reads 32K | First token |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **0.5.11** | 197.6 (−4%) | 1,620 (+11%) | 1,651 (+10%) | 1,631 (+11%) | 1,562 (+13%) | 153 ms |
+| **0.6.3** | 227.1 (+7%) | 1,681 (+4%) | 1,688 (+3%) | 1,667 (+2%) | 1,597 (+2%) | 129 ms |
+| 0.6.25 | 213.0 (+8%) | 1,611 (−1%) | 1,644 (0%) | 1,627 (0%) | 1,562 (0%) | 138 ms |
+| 0.5.11 | 197.6 (−4%) | 1,620 (+11%) | 1,651 (+10%) | 1,631 (+11%) | 1,562 (+13%) | 153 ms |
 | 0.5.4 | 206.7 (−2%) | 1,463 (−1%) | 1,501 (−1%) | 1,466 (−1%) | 1,388 (−1%) | 160 ms |
 | 0.5.2 | 211.0 | 1,473 | 1,509 | 1,478 | 1,402 | 156 ms |
 
@@ -161,4 +206,4 @@ with the same prompts in direct turn, [old and new are as fast as each other](..
 
 One quick BetterBench run per version and model, on the same PC with the same model files. The texts the models write differ from run to run, so
 changes of a few percent mean nothing. Version 0.1.0 with NemoChonk is a run from 21 December, after the graphics card's power limit was lowered,
-like the one of 0.2.0. Version 0.2.2 ran on 22 December, possibly with a higher limit, and 0.3.0 later the same day. Runs: [0.5.5](../bench-results/v0.5.5/README.md) · [0.5.4](../bench-results/v0.5.4/README.md) · [0.5.2](../bench-results/v0.5.2/README.md) · [0.3.0](../bench-results/v0.3.0/README.md) · [0.2.2](../bench-results/v0.2.2/README.md) · [0.2.0](../bench-results/v0.2.0/README.md) · [0.1.0](../bench-results/v0.1.0/README.md)
+like the one of 0.2.0. Version 0.2.2 ran on 22 December, possibly with a higher limit, and 0.3.0 later the same day. Runs: [0.6.3](../bench-results/v0.6.3/README.md) · [0.6.25](../bench-results/v0.6.25/README.md) · [0.5.5](../bench-results/v0.5.5/README.md) · [0.5.4](../bench-results/v0.5.4/README.md) · [0.5.2](../bench-results/v0.5.2/README.md) · [0.3.0](../bench-results/v0.3.0/README.md) · [0.2.2](../bench-results/v0.2.2/README.md) · [0.2.0](../bench-results/v0.2.0/README.md) · [0.1.0](../bench-results/v0.1.0/README.md)

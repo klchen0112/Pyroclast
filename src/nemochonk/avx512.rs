@@ -88,7 +88,7 @@ pub unsafe fn layer2(e: *const u8, inter: *const f32, q: usize, out: *mut f32) {
             if i + AHEAD < n { _mm_prefetch::<_MM_HINT_T0>(w.add(list[i + AHEAD] as usize * 64) as _); }
             let (p, x) = (w.add(c * 64), _mm512_set1_ps(*inter.add(c)));
             for j in 0..4 {
-                let v = _mm512_cvtepu8_epi32(_mm_load_si128(p.add(j * 16) as _));
+                let v = _mm512_cvtepu8_epi32(_mm_loadu_si128(p.add(j * 16) as _));
                 a[j] = _mm512_fmadd_ps(_mm512_permutexvar_ps(v, lut), x, a[j]); // uses the low 4 bits
                 a[4 + j] = _mm512_fmadd_ps(_mm512_permutexvar_ps(_mm512_srli_epi32::<4>(v), lut), x, a[4 + j]);
             }
@@ -96,7 +96,7 @@ pub unsafe fn layer2(e: *const u8, inter: *const f32, q: usize, out: *mut f32) {
         }
         let to = &mut acc[b & 3];
         for h in 0..2 {
-            let v = _mm512_load_si512(s.add(b * ROWS + h * 64) as _);
+            let v = _mm512_loadu_si512(s.add(b * ROWS + h * 64) as _);
             for (k, v) in [_mm512_cvtepi32_epi16(v), _mm512_cvtepi32_epi16(_mm512_srli_epi32::<16>(v))].into_iter().enumerate() {
                 for (l, v) in [_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v)].into_iter().enumerate() {
                     let scale = _mm512_castsi512_ps(_mm512_slli_epi32::<23>(_mm512_cvtepu8_epi32(v)));

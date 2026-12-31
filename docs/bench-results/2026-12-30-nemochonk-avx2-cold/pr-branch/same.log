@@ -1,0 +1,13 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 1.1 GiB of VRAM, reserving 4.00
+  page-locked 0.8 GiB of RAM in 0.4 s
+  weights loaded after 11.8 s (4.50 GiB in VRAM)
+  page-locked 46.2 GiB of RAM in 18.5 s
+  ready after 120.3 s: 4309 of 14336 experts in VRAM, context up to 524288, prompts in chunks of 16384, 128 us per expert over PCIe
+  reading prompts: this processor takes 1.9 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 6.8 times to calculate, and gets less to do
+prompt 900, temperature 0, text cdc7b413: control 200/200 identical, guessed 200/200 identical (64 passes, 136 guesses right, 163 against 111 tok/s)
+prompt 900, temperature 0.7, text f3d9b593: control 200/200 identical, guessed 200/200 identical (154 passes, 46 guesses right, 91 against 102 tok/s)
+prompt 900, temperature 1, text 1ddfc86e: control 200/200 identical, guessed 200/200 identical (147 passes, 53 guesses right, 113 against 111 tok/s)
+prompt 5000, temperature 0, text 9ccb2ee3: control 200/200 identical, guessed 200/200 identical (85 passes, 115 guesses right, 157 against 114 tok/s)
+prompt 5000, temperature 0.7, text 0cbb46e9: control 200/200 identical, guessed 200/200 identical (98 passes, 102 guesses right, 143 against 113 tok/s)
+prompt 5000, temperature 1, text 4362df3f: control 200/200 identical, guessed 200/200 identical (95 passes, 105 guesses right, 163 against 115 tok/s)
+Warning: Resource leak detected by SharedSignalPool, 23235 Signals leaked.

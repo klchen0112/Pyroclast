@@ -1,0 +1,19 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 1.4 GiB of VRAM, reserving 3.50
+  RAM is short: the word table for the layers (26.8 GiB) stays on the drive: 610 thousand reads per second
+  page-locked 0.5 GiB of RAM in 0.1 s
+  weights loaded after 2.2 s (3.78 GiB in VRAM)
+  page-locking at most 32.3 GiB of RAM: with more, an earlier start failed on this PC. To try it all again, delete page-lock.txt
+  page-locked 31.7 GiB of RAM in 4.1 s; this PC gets no more, 4900 experts take a detour
+  RAM is short: 4986 experts stay in VRAM only, 20102 others take 41.5 GiB of RAM
+  ready after 28.3 s: 7750 of 24576 experts in VRAM, context up to 94208, prompts in chunks of 8192, 82 us per expert over PCIe
+  reading prompts: this processor takes 1.9 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 4.2 times to calculate, and gets less to do
+position   3000: mean KL 0.000001, worst 0.000005, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes
+  indexer: the 512 chosen of 753 blocks match a plain sort exactly (from 0 to 752); scores recomputed on the CPU differ by at most 2.9e-6 (best score 12.67)
+position   5000: mean KL 0.000004, worst 0.000012, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes
+  indexer: the 512 chosen of 1253 blocks match a plain sort exactly (from 0 to 1252); scores recomputed on the CPU differ by at most 2.9e-6 (best score 13.35)
+drawing: nucleus: same (142 different tokens), 3 tokens 141 us instead of 417; top 40: same (109 different tokens), 3 tokens 74 us instead of 209; greedy: same (6 different tokens), 3 tokens 9 us instead of 23; all: same (146 different tokens), 3 tokens 24 us instead of 50
+  after 1499 tokens: the calculation went wrong: the model's scores are no numbers any more. The answer was stopped here instead of going on with nonsense. Please send the request again: the chat is then read from its start. If it happens again, the graphics card may be undervolted or overclocked too far: please try its standard settings. In the state 29468672 of 29509632 numbers are not finite, from 0 to 29489151
+  after 1499 tokens: the drive with the model file did not deliver an expert in time, so the answer was stopped. Please send the request again. If this happens often, another program may keep the drive busy.
+answers that must be broken off: a state without numbers: noticed at once, and the next answer is whole; an expert that is late: noticed at once, and the next answer is whole

@@ -15,7 +15,7 @@ const RESPONSE: u32 = 248066;
 const RESPONSE_END: u32 = 248067;
 
 /// What the model is told about thinking; None: it is not to think.
-fn effort(body: &J) -> Result<Option<&'static str>, String> {
+pub fn effort(body: &J) -> Result<Option<&'static str>, String> {
     let kw = |k: &str| body.get("chat_template_kwargs").and_then(|x| x.get(k));
     if kw("enable_thinking").or(body.get("enable_thinking")) == Some(&J::Bool(false)) { return Ok(None); }
     let set = body.get("reasoning_effort").or_else(|| body.get("reasoning").and_then(|r| r.get("effort"))).or_else(|| kw("reasoning_effort")).and_then(|e| e.str());

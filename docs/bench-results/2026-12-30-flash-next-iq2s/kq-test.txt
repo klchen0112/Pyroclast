@@ -1,0 +1,662 @@
+kernels for Qwen3.8-Flash-Next
+experts of kind 13
+  decode, first half                           off by 1.4e-7
+  decode, second half                          off by 4.7e-8
+  decode, first half                           off by 1.4e-7
+  decode, second half                          off by 4.7e-8
+  decode, shared expert 2                      off by 6.5e-8
+  prompt, first half (f16 weights and results) off by 3.3e-4
+  prompt, second half                          off by 9.8e-5
+  processor                                    off by 5.9e-8
+experts of kind 14
+  decode, first half                           off by 1.6e-7
+  decode, second half                          off by 6.4e-8
+  decode, first half                           off by 1.6e-7
+  decode, second half                          off by 6.4e-8
+  decode, shared expert 2                      off by 6.5e-8
+  prompt, first half (f16 weights and results) off by 3.2e-4
+  prompt, second half                          off by 1.0e-4
+  processor                                    off by 8.2e-8
+experts of kind 15
+  decode, first half                           off by 1.5e-7
+  decode, second half                          off by 1.8e-7
+  decode, first half                           off by 1.5e-7
+  decode, second half                          off by 1.8e-7
+  decode, shared expert 2                      off by 6.5e-8
+  prompt, first half (f16 weights and results) off by 3.3e-4
+  prompt, second half                          off by 4.8e-4
+  processor                                    off by 2.5e-7
+experts of kind 16
+  decode, first half                           off by 1.7e-7
+  decode, second half                          off by 1.9e-7
+  decode, first half                           off by 1.7e-7
+  decode, second half                          off by 1.9e-7
+  decode, shared expert 2                      off by 6.5e-8
+  prompt, first half (f16 weights and results) off by 3.2e-4
+  prompt, second half                          off by 4.9e-4
+  processor                                    off by 3.5e-7
+8-bit weights that are f16 in the 8-bit file
+  decode, shared expert 1                      off by 1.3e-7
+  prompt, shared expert 1                      off by 3.7e-4
+  decode, attention's projection, token 1 of 1 off by 9.8e-8
+  decode, attention's projection, token 2 of 2 off by 1.0e-7
+  decode, attention's projection, token 3 of 3 off by 1.0e-7
+  decode, attention's projection, token 4 of 4 off by 1.0e-7
+  decode, attention's projection, token 5 of 5 off by 1.0e-7
+  decode, attention's projection, token 6 of 6 off by 1.1e-7
+  output head, token 1 of 1 (654 us)           off by 8.2e-8
+  output head, token 2 of 2 (669 us)           off by 7.9e-8
+  output head, token 3 of 3 (688 us)           off by 8.0e-8
+  output head, token 4 of 4 (749 us)           off by 8.3e-8
+  output head, token 5 of 5 (1015 us)          off by 8.0e-8
+  output head, token 6 of 6 (1239 us)          off by 8.4e-8
+kq-test: PASS
+kernels for files of any common formats
+experts with gate, up and down of types [12, 8, 2]
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 3.8e-7
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 3.8e-7
+  decode, shared expert 2, type 20                             off by 9.9e-8
+  decode, shared expert 1, types 2, 11                         off by 1.3e-7
+  prompt, first half (f16 weights and results)                 off by 3.7e-4
+  prompt, second half                                          off by 4.8e-4
+  prompt, shared expert 1                                      off by 3.4e-4
+  processor                                                    off by 3.1e-7
+experts with gate, up and down of types [13, 2, 6]
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 2.7e-7
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 2.7e-7
+  decode, shared expert 2, type 8                              off by 6.5e-8
+  decode, shared expert 1, types 23, 10                        off by 1.6e-7
+  prompt, first half (f16 weights and results)                 off by 3.5e-4
+  prompt, second half                                          off by 4.4e-4
+  prompt, shared expert 1                                      off by 3.7e-4
+  processor                                                    off by 2.6e-7
+experts with gate, up and down of types [14, 23, 3]
+  decode, first half                                           off by 1.2e-7
+  decode, second half                                          off by 2.2e-7
+  decode, first half                                           off by 1.2e-7
+  decode, second half                                          off by 2.2e-7
+  decode, shared expert 2, type 2                              off by 7.8e-8
+  decode, shared expert 1, types 21, 6                         off by 1.4e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.0e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.0e-7
+experts with gate, up and down of types [8, 21, 7]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.4e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.4e-7
+  decode, shared expert 2, type 6                              off by 7.7e-8
+  decode, shared expert 1, types 11, 3                         off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.0e-4
+  prompt, shared expert 1                                      off by 3.4e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [2, 11, 20]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.2e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.2e-7
+  decode, shared expert 2, type 3                              off by 7.6e-8
+  decode, shared expert 1, types 10, 7                         off by 1.4e-7
+  prompt, first half (f16 weights and results)                 off by 3.4e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.0e-7
+experts with gate, up and down of types [23, 10, 8]
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 1.8e-7
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 1.8e-7
+  decode, shared expert 2, type 7                              off by 7.7e-8
+  decode, shared expert 1, types 6, 20                         off by 1.5e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.4e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.0e-7
+experts with gate, up and down of types [21, 6, 2]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.3e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.3e-7
+  decode, shared expert 2, type 20                             off by 1.0e-7
+  decode, shared expert 1, types 3, 18                         off by 2.1e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.0e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [11, 3, 6]
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.2e-7
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.2e-7
+  decode, shared expert 2, type 8                              off by 6.8e-8
+  decode, shared expert 1, types 7, 22                         off by 1.5e-7
+  prompt, first half (f16 weights and results)                 off by 3.5e-4
+  prompt, second half                                          off by 4.0e-4
+  prompt, shared expert 1                                      off by 3.5e-4
+  processor                                                    off by 2.3e-7
+experts with gate, up and down of types [10, 7, 3]
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 2.3e-7
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 2.3e-7
+  decode, shared expert 2, type 2                              off by 7.6e-8
+  decode, shared expert 1, types 20, 12                        off by 1.3e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 3.9e-4
+  prompt, shared expert 1                                      off by 3.8e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [6, 20, 7]
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.4e-7
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.4e-7
+  decode, shared expert 2, type 6                              off by 7.3e-8
+  decode, shared expert 1, types 18, 13                        off by 1.9e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 3.7e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [3, 18, 20]
+  decode, first half                                           off by 1.8e-7
+  decode, second half                                          off by 2.8e-7
+  decode, first half                                           off by 1.8e-7
+  decode, second half                                          off by 2.8e-7
+  decode, shared expert 2, type 3                              off by 7.6e-8
+  decode, shared expert 1, types 22, 14                        off by 1.7e-7
+  prompt, first half (f16 weights and results)                 off by 3.5e-4
+  prompt, second half                                          off by 4.2e-4
+  prompt, shared expert 1                                      off by 3.7e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [7, 22, 8]
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 1.9e-7
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 1.9e-7
+  decode, shared expert 2, type 7                              off by 7.5e-8
+  decode, shared expert 1, types 12, 12                        off by 1.4e-7
+  prompt, first half (f16 weights and results)                 off by 3.5e-4
+  prompt, second half                                          off by 4.0e-4
+  prompt, shared expert 1                                      off by 4.3e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [20, 12, 2]
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.3e-7
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.3e-7
+  decode, shared expert 2, type 7                              off by 7.5e-8
+  decode, shared expert 1, types 13, 13                        off by 1.5e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 3.9e-4
+  prompt, shared expert 1                                      off by 4.1e-4
+  processor                                                    off by 1.9e-7
+experts with gate, up and down of types [18, 13, 6]
+  decode, first half                                           off by 2.1e-7
+  decode, second half                                          off by 2.7e-7
+  decode, first half                                           off by 2.1e-7
+  decode, second half                                          off by 2.7e-7
+  decode, shared expert 2, type 7                              off by 7.4e-8
+  decode, shared expert 1, types 14, 14                        off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 3.7e-4
+  processor                                                    off by 2.0e-7
+experts with gate, up and down of types [22, 14, 3]
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 2.3e-7
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 2.3e-7
+  decode, shared expert 2, type 7                              off by 7.7e-8
+  decode, shared expert 1, types 8, 8                          off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [12, 12, 7]
+  decode, first half                                           off by 1.2e-7
+  decode, second half                                          off by 3.2e-7
+  decode, first half                                           off by 1.2e-7
+  decode, second half                                          off by 3.2e-7
+  decode, shared expert 2, type 7                              off by 7.6e-8
+  decode, shared expert 1, types 2, 2                          off by 1.3e-7
+  prompt, first half (f16 weights and results)                 off by 3.3e-4
+  prompt, second half                                          off by 4.2e-4
+  prompt, shared expert 1                                      off by 3.3e-4
+  processor                                                    off by 1.9e-7
+experts with gate, up and down of types [13, 13, 7]
+  decode, first half                                           off by 1.9e-7
+  decode, second half                                          off by 2.8e-7
+  decode, first half                                           off by 1.9e-7
+  decode, second half                                          off by 2.8e-7
+  decode, shared expert 2, type 7                              off by 7.6e-8
+  decode, shared expert 1, types 23, 23                        off by 1.6e-7
+  prompt, first half (f16 weights and results)                 off by 3.3e-4
+  prompt, second half                                          off by 5.2e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 3.6e-7
+experts with gate, up and down of types [14, 14, 7]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.3e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.3e-7
+  decode, shared expert 2, type 7                              off by 7.4e-8
+  decode, shared expert 1, types 21, 21                        off by 1.5e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.0e-4
+  prompt, shared expert 1                                      off by 3.4e-4
+  processor                                                    off by 2.7e-7
+experts with gate, up and down of types [8, 8, 7]
+  decode, first half                                           off by 1.2e-7
+  decode, second half                                          off by 2.3e-7
+  decode, first half                                           off by 1.2e-7
+  decode, second half                                          off by 2.3e-7
+  decode, shared expert 2, type 7                              off by 7.4e-8
+  decode, shared expert 1, types 11, 11                        off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.7e-4
+  prompt, second half                                          off by 4.3e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.4e-7
+experts with gate, up and down of types [2, 2, 7]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.4e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.4e-7
+  decode, shared expert 2, type 7                              off by 7.6e-8
+  decode, shared expert 1, types 10, 10                        off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.3e-4
+  prompt, second half                                          off by 3.8e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.3e-7
+experts with gate, up and down of types [23, 23, 7]
+  decode, first half                                           off by 1.9e-7
+  decode, second half                                          off by 2.9e-7
+  decode, first half                                           off by 1.9e-7
+  decode, second half                                          off by 2.9e-7
+  decode, shared expert 2, type 7                              off by 7.6e-8
+  decode, shared expert 1, types 6, 6                          off by 1.3e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.2e-4
+  prompt, shared expert 1                                      off by 3.5e-4
+  processor                                                    off by 2.4e-7
+experts with gate, up and down of types [21, 21, 7]
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 2.3e-7
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 2.3e-7
+  decode, shared expert 2, type 7                              off by 7.4e-8
+  decode, shared expert 1, types 3, 3                          off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.7e-4
+  prompt, second half                                          off by 4.2e-4
+  prompt, shared expert 1                                      off by 3.4e-4
+  processor                                                    off by 2.5e-7
+experts with gate, up and down of types [11, 11, 7]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.8e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.8e-7
+  decode, shared expert 2, type 7                              off by 7.5e-8
+  decode, shared expert 1, types 7, 7                          off by 1.3e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.2e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.0e-7
+experts with gate, up and down of types [10, 10, 7]
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 2.5e-7
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 2.5e-7
+  decode, shared expert 2, type 7                              off by 7.5e-8
+  decode, shared expert 1, types 20, 20                        off by 1.6e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.4e-7
+experts with gate, up and down of types [6, 6, 7]
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.5e-7
+  decode, first half                                           off by 1.5e-7
+  decode, second half                                          off by 2.5e-7
+  decode, shared expert 2, type 7                              off by 7.5e-8
+  decode, shared expert 1, types 18, 18                        off by 2.3e-7
+  prompt, first half (f16 weights and results)                 off by 3.5e-4
+  prompt, second half                                          off by 4.2e-4
+  prompt, shared expert 1                                      off by 3.7e-4
+  processor                                                    off by 2.3e-7
+experts with gate, up and down of types [3, 3, 7]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.4e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.4e-7
+  decode, shared expert 2, type 7                              off by 7.5e-8
+  decode, shared expert 1, types 22, 22                        off by 1.6e-7
+  prompt, first half (f16 weights and results)                 off by 3.4e-4
+  prompt, second half                                          off by 3.9e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.0e-7
+experts with gate, up and down of types [7, 7, 7]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 3.6e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 3.6e-7
+  decode, shared expert 2, type 8                              off by 6.7e-8
+  decode, shared expert 1, types 14, 8                         off by 1.1e-7
+  prompt, first half (f16 weights and results)                 off by 3.5e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 3.4e-4
+  processor                                                    off by 2.4e-7
+experts with gate, up and down of types [20, 20, 7]
+  decode, first half                                           off by 1.7e-7
+  decode, second half                                          off by 2.5e-7
+  decode, first half                                           off by 1.7e-7
+  decode, second half                                          off by 2.5e-7
+  decode, shared expert 2, type 8                              off by 6.6e-8
+  decode, shared expert 1, types 12, 14                        off by 1.7e-7
+  prompt, first half (f16 weights and results)                 off by 3.7e-4
+  prompt, second half                                          off by 4.3e-4
+  prompt, shared expert 1                                      off by 4.0e-4
+  processor                                                    off by 2.3e-7
+experts with gate, up and down of types [18, 18, 7]
+  decode, first half                                           off by 2.2e-7
+  decode, second half                                          off by 2.7e-7
+  decode, first half                                           off by 2.2e-7
+  decode, second half                                          off by 2.7e-7
+  decode, shared expert 2, type 8                              off by 6.5e-8
+  decode, shared expert 1, types 13, 8                         off by 1.4e-7
+  prompt, first half (f16 weights and results)                 off by 3.7e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 4.1e-4
+  processor                                                    off by 1.9e-7
+experts with gate, up and down of types [22, 22, 7]
+  decode, first half                                           off by 1.8e-7
+  decode, second half                                          off by 3.4e-7
+  decode, first half                                           off by 1.8e-7
+  decode, second half                                          off by 3.4e-7
+  decode, shared expert 2, type 8                              off by 6.5e-8
+  decode, shared expert 1, types 12, 13                        off by 1.5e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.2e-4
+  prompt, shared expert 1                                      off by 4.2e-4
+  processor                                                    off by 2.1e-7
+experts with gate, up and down of types [14, 8, 8]
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 1.6e-7
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 1.6e-7
+  decode, shared expert 2, type 8                              off by 6.7e-8
+  decode, shared expert 1, types 23, 13                        off by 1.4e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.3e-4
+  prompt, shared expert 1                                      off by 3.9e-4
+  processor                                                    off by 2.0e-7
+experts with gate, up and down of types [12, 14, 8]
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 1.6e-7
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 1.6e-7
+  decode, shared expert 2, type 20                             off by 9.7e-8
+  decode, shared expert 1, types 22, 22                        off by 1.7e-7
+  prompt, first half (f16 weights and results)                 off by 3.7e-4
+  prompt, second half                                          off by 4.5e-4
+  prompt, shared expert 1                                      off by 3.7e-4
+  processor                                                    off by 2.8e-7
+experts with gate, up and down of types [13, 8, 8]
+  decode, first half                                           off by 2.4e-7
+  decode, second half                                          off by 2.6e-7
+  decode, first half                                           off by 2.4e-7
+  decode, second half                                          off by 2.6e-7
+  decode, shared expert 2, type 8                              off by 6.6e-8
+  decode, shared expert 1, types 22, 12                        off by 1.6e-7
+  prompt, first half (f16 weights and results)                 off by 3.7e-4
+  prompt, second half                                          off by 4.5e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 4.7e-7
+experts with gate, up and down of types [12, 13, 8]
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 1.6e-7
+  decode, first half                                           off by 1.3e-7
+  decode, second half                                          off by 1.6e-7
+  decode, shared expert 2, type 20                             off by 1.0e-7
+  decode, shared expert 1, types 14, 22                        off by 1.5e-7
+  prompt, first half (f16 weights and results)                 off by 3.2e-4
+  prompt, second half                                          off by 4.7e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.4e-7
+experts with gate, up and down of types [23, 13, 8]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 1.7e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 1.7e-7
+  decode, shared expert 2, type 2                              off by 7.7e-8
+  decode, shared expert 1, types 12, 8                         off by 9.3e-8
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.3e-4
+  prompt, shared expert 1                                      off by 4.0e-4
+  processor                                                    off by 1.9e-7
+experts with gate, up and down of types [24, 24, 20]
+  decode, first half                                           off by 2.0e-7
+  decode, second half                                          off by 2.8e-7
+  decode, first half                                           off by 2.0e-7
+  decode, second half                                          off by 2.8e-7
+  decode, shared expert 2, type 6                              off by 7.5e-8
+  decode, shared expert 1, types 13, 2                         off by 1.4e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.3e-4
+  prompt, shared expert 1                                      off by 3.9e-4
+  processor                                                    off by 2.2e-7
+experts with gate, up and down of types [24, 12, 8]
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 1.8e-7
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 1.8e-7
+  decode, shared expert 2, type 3                              off by 7.3e-8
+  decode, shared expert 1, types 14, 23                        off by 1.4e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.6e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.1e-7
+experts with gate, up and down of types [14, 24, 20]
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 2.7e-7
+  decode, first half                                           off by 1.6e-7
+  decode, second half                                          off by 2.7e-7
+  decode, shared expert 2, type 7                              off by 7.3e-8
+  decode, shared expert 1, types 8, 21                         off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.3e-4
+  prompt, shared expert 1                                      off by 3.6e-4
+  processor                                                    off by 2.4e-7
+experts with gate, up and down of types [12, 8, 2]
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.1e-7
+  decode, first half                                           off by 1.4e-7
+  decode, second half                                          off by 2.1e-7
+  decode, shared expert 2, type 1                              off by 1.2e-7
+  decode, shared expert 1, types 1, 1                          off by 1.5e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.9e-4
+  prompt, shared expert 1                                      off by 2.0e-4
+  processor                                                    off by 2.5e-7
+experts with gate, up and down of types [13, 2, 6]
+  decode, first half                                           off by 1.9e-7
+  decode, second half                                          off by 3.0e-7
+  decode, first half                                           off by 1.9e-7
+  decode, second half                                          off by 3.0e-7
+  decode, shared expert 2, type 30                             off by 8.8e-8
+  decode, shared expert 1, types 30, 30                        off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.5e-4
+  prompt, second half                                          off by 4.5e-4
+  prompt, shared expert 1                                      off by 2.2e-4
+  processor                                                    off by 4.2e-7
+experts with gate, up and down of types [14, 23, 3]
+  decode, first half                                           off by 1.7e-7
+  decode, second half                                          off by 2.4e-7
+  decode, first half                                           off by 1.7e-7
+  decode, second half                                          off by 2.4e-7
+  decode, shared expert 2, type 1                              off by 1.2e-7
+  decode, shared expert 1, types 8, 30                         off by 1.2e-7
+  prompt, first half (f16 weights and results)                 off by 3.6e-4
+  prompt, second half                                          off by 4.1e-4
+  prompt, shared expert 1                                      off by 3.0e-4
+  processor                                                    off by 2.4e-7
+matrices
+  decode, type 12, 2560 columns, 1 tokens                      off by 7.0e-8
+  decode, type 12, 2560 columns, 3 tokens                      off by 8.2e-8
+  decode, type 12, 2560 columns, 6 tokens                      off by 8.5e-8
+  prompt, type 12, 2560 columns                                off by 3.0e-4
+  decode, type 12, 6144 columns, 1 tokens                      off by 1.0e-7
+  decode, type 12, 6144 columns, 3 tokens                      off by 1.0e-7
+  decode, type 12, 6144 columns, 6 tokens                      off by 8.4e-8
+  prompt, type 12, 6144 columns                                off by 2.9e-4
+  decode, type 13, 2560 columns, 1 tokens                      off by 6.6e-8
+  decode, type 13, 2560 columns, 3 tokens                      off by 7.8e-8
+  decode, type 13, 2560 columns, 6 tokens                      off by 8.4e-8
+  prompt, type 13, 2560 columns                                off by 3.0e-4
+  decode, type 13, 6144 columns, 1 tokens                      off by 1.1e-7
+  decode, type 13, 6144 columns, 3 tokens                      off by 1.0e-7
+  decode, type 13, 6144 columns, 6 tokens                      off by 8.3e-8
+  prompt, type 13, 6144 columns                                off by 2.9e-4
+  decode, type 14, 2560 columns, 1 tokens                      off by 8.3e-8
+  decode, type 14, 2560 columns, 3 tokens                      off by 8.3e-8
+  decode, type 14, 2560 columns, 6 tokens                      off by 8.2e-8
+  prompt, type 14, 2560 columns                                off by 2.9e-4
+  decode, type 14, 6144 columns, 1 tokens                      off by 8.5e-8
+  decode, type 14, 6144 columns, 3 tokens                      off by 8.7e-8
+  decode, type 14, 6144 columns, 6 tokens                      off by 8.7e-8
+  prompt, type 14, 6144 columns                                off by 2.9e-4
+  decode, type 8, 2560 columns, 1 tokens                       off by 8.1e-8
+  decode, type 8, 2560 columns, 3 tokens                       off by 7.7e-8
+  decode, type 8, 2560 columns, 6 tokens                       off by 7.7e-8
+  prompt, type 8, 2560 columns                                 off by 3.0e-4
+  decode, type 8, 6144 columns, 1 tokens                       off by 8.7e-8
+  decode, type 8, 6144 columns, 3 tokens                       off by 8.6e-8
+  decode, type 8, 6144 columns, 6 tokens                       off by 8.5e-8
+  prompt, type 8, 6144 columns                                 off by 3.0e-4
+  decode, type 2, 2560 columns, 1 tokens                       off by 9.0e-8
+  decode, type 2, 2560 columns, 3 tokens                       off by 9.1e-8
+  decode, type 2, 2560 columns, 6 tokens                       off by 8.9e-8
+  prompt, type 2, 2560 columns                                 off by 2.8e-4
+  decode, type 2, 6144 columns, 1 tokens                       off by 9.3e-8
+  decode, type 2, 6144 columns, 3 tokens                       off by 9.3e-8
+  decode, type 2, 6144 columns, 6 tokens                       off by 9.5e-8
+  prompt, type 2, 6144 columns                                 off by 2.8e-4
+  decode, type 23, 2560 columns, 1 tokens                      off by 1.2e-7
+  decode, type 23, 2560 columns, 3 tokens                      off by 1.2e-7
+  decode, type 23, 2560 columns, 6 tokens                      off by 1.2e-7
+  prompt, type 23, 2560 columns                                off by 2.9e-4
+  decode, type 23, 6144 columns, 1 tokens                      off by 1.1e-7
+  decode, type 23, 6144 columns, 3 tokens                      off by 1.2e-7
+  decode, type 23, 6144 columns, 6 tokens                      off by 1.2e-7
+  prompt, type 23, 6144 columns                                off by 3.0e-4
+  decode, type 21, 2560 columns, 1 tokens                      off by 9.0e-8
+  decode, type 21, 2560 columns, 3 tokens                      off by 9.4e-8
+  decode, type 21, 2560 columns, 6 tokens                      off by 9.3e-8
+  prompt, type 21, 2560 columns                                off by 2.9e-4
+  decode, type 21, 6144 columns, 1 tokens                      off by 1.0e-7
+  decode, type 21, 6144 columns, 3 tokens                      off by 9.7e-8
+  decode, type 21, 6144 columns, 6 tokens                      off by 9.8e-8
+  prompt, type 21, 6144 columns                                off by 3.0e-4
+  decode, type 11, 2560 columns, 1 tokens                      off by 7.5e-8
+  decode, type 11, 2560 columns, 3 tokens                      off by 7.7e-8
+  decode, type 11, 2560 columns, 6 tokens                      off by 7.8e-8
+  prompt, type 11, 2560 columns                                off by 2.9e-4
+  decode, type 11, 6144 columns, 1 tokens                      off by 8.3e-8
+  decode, type 11, 6144 columns, 3 tokens                      off by 8.5e-8
+  decode, type 11, 6144 columns, 6 tokens                      off by 8.5e-8
+  prompt, type 11, 6144 columns                                off by 2.9e-4
+  decode, type 10, 2560 columns, 1 tokens                      off by 7.6e-8
+  decode, type 10, 2560 columns, 3 tokens                      off by 8.3e-8
+  decode, type 10, 2560 columns, 6 tokens                      off by 8.5e-8
+  prompt, type 10, 2560 columns                                off by 2.9e-4
+  decode, type 10, 6144 columns, 1 tokens                      off by 9.9e-8
+  decode, type 10, 6144 columns, 3 tokens                      off by 9.7e-8
+  decode, type 10, 6144 columns, 6 tokens                      off by 9.6e-8
+  prompt, type 10, 6144 columns                                off by 2.9e-4
+  decode, type 6, 2560 columns, 1 tokens                       off by 9.3e-8
+  decode, type 6, 2560 columns, 3 tokens                       off by 9.1e-8
+  decode, type 6, 2560 columns, 6 tokens                       off by 9.3e-8
+  prompt, type 6, 2560 columns                                 off by 2.9e-4
+  decode, type 6, 6144 columns, 1 tokens                       off by 9.5e-8
+  decode, type 6, 6144 columns, 3 tokens                       off by 9.7e-8
+  decode, type 6, 6144 columns, 6 tokens                       off by 9.6e-8
+  prompt, type 6, 6144 columns                                 off by 2.9e-4
+  decode, type 3, 2560 columns, 1 tokens                       off by 9.0e-8
+  decode, type 3, 2560 columns, 3 tokens                       off by 8.9e-8
+  decode, type 3, 2560 columns, 6 tokens                       off by 8.8e-8
+  prompt, type 3, 2560 columns                                 off by 2.8e-4
+  decode, type 3, 6144 columns, 1 tokens                       off by 9.5e-8
+  decode, type 3, 6144 columns, 3 tokens                       off by 9.5e-8
+  decode, type 3, 6144 columns, 6 tokens                       off by 9.6e-8
+  prompt, type 3, 6144 columns                                 off by 2.8e-4
+  decode, type 7, 2560 columns, 1 tokens                       off by 9.6e-8
+  decode, type 7, 2560 columns, 3 tokens                       off by 9.3e-8
+  decode, type 7, 2560 columns, 6 tokens                       off by 9.3e-8
+  prompt, type 7, 2560 columns                                 off by 2.9e-4
+  decode, type 7, 6144 columns, 1 tokens                       off by 1.0e-7
+  decode, type 7, 6144 columns, 3 tokens                       off by 9.4e-8
+  decode, type 7, 6144 columns, 6 tokens                       off by 9.3e-8
+  prompt, type 7, 6144 columns                                 off by 2.9e-4
+  decode, type 20, 2560 columns, 1 tokens                      off by 1.0e-7
+  decode, type 20, 2560 columns, 3 tokens                      off by 1.1e-7
+  decode, type 20, 2560 columns, 6 tokens                      off by 1.1e-7
+  prompt, type 20, 2560 columns                                off by 3.0e-4
+  decode, type 20, 6144 columns, 1 tokens                      off by 1.2e-7
+  decode, type 20, 6144 columns, 3 tokens                      off by 1.2e-7
+  decode, type 20, 6144 columns, 6 tokens                      off by 1.2e-7
+  prompt, type 20, 6144 columns                                off by 3.0e-4
+  decode, type 18, 2560 columns, 1 tokens                      off by 1.6e-7
+  decode, type 18, 2560 columns, 3 tokens                      off by 1.6e-7
+  decode, type 18, 2560 columns, 6 tokens                      off by 1.6e-7
+  prompt, type 18, 2560 columns                                off by 2.9e-4
+  decode, type 18, 6144 columns, 1 tokens                      off by 1.7e-7
+  decode, type 18, 6144 columns, 3 tokens                      off by 1.6e-7
+  decode, type 18, 6144 columns, 6 tokens                      off by 1.6e-7
+  prompt, type 18, 6144 columns                                off by 3.0e-4
+  decode, type 22, 2560 columns, 1 tokens                      off by 1.2e-7
+  decode, type 22, 2560 columns, 3 tokens                      off by 1.3e-7
+  decode, type 22, 2560 columns, 6 tokens                      off by 1.4e-7
+  prompt, type 22, 2560 columns                                off by 2.9e-4
+  decode, type 22, 6144 columns, 1 tokens                      off by 1.3e-7
+  decode, type 22, 6144 columns, 3 tokens                      off by 1.3e-7
+  decode, type 22, 6144 columns, 6 tokens                      off by 1.4e-7
+  prompt, type 22, 6144 columns                                off by 2.9e-4
+words
+  type 12, stream 0                                            off by 0.0e0
+  type 12, stream 3                                            off by 0.0e0
+  type 13, stream 0                                            off by 0.0e0
+  type 13, stream 3                                            off by 0.0e0
+  type 14, stream 0                                            off by 0.0e0
+  type 14, stream 3                                            off by 0.0e0
+  type 8, stream 0                                             off by 0.0e0
+  type 8, stream 3                                             off by 0.0e0
+  type 2, stream 0                                             off by 0.0e0
+  type 2, stream 3                                             off by 0.0e0
+  type 23, stream 0                                            off by 0.0e0
+  type 23, stream 3                                            off by 0.0e0
+  type 21, stream 0                                            off by 0.0e0
+  type 21, stream 3                                            off by 0.0e0
+  type 11, stream 0                                            off by 0.0e0
+  type 11, stream 3                                            off by 0.0e0
+  type 10, stream 0                                            off by 0.0e0
+  type 10, stream 3                                            off by 0.0e0
+  type 6, stream 0                                             off by 0.0e0
+  type 6, stream 3                                             off by 0.0e0
+  type 3, stream 0                                             off by 0.0e0
+  type 3, stream 3                                             off by 0.0e0
+  type 7, stream 0                                             off by 0.0e0
+  type 7, stream 3                                             off by 0.0e0
+  type 20, stream 0                                            off by 0.0e0
+  type 20, stream 3                                            off by 0.0e0
+  type 18, stream 0                                            off by 0.0e0
+  type 18, stream 3                                            off by 0.0e0
+  type 22, stream 0                                            off by 0.0e0
+  type 22, stream 3                                            off by 0.0e0
+  type 30, stream 0                                            off by 0.0e0
+  type 30, stream 3                                            off by 0.0e0
+  type 1, stream 0                                             off by 0.0e0
+  type 1, stream 3                                             off by 0.0e0
+any formats: PASS

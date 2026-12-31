@@ -1,0 +1,4 @@
+  req0: pt=46 ct=256 dt=5.79s (44.2 tok/s) | '## PCIe 4.0 x16 bandwidth and MoE expert offloading  PCIe 4.'
+  req1: pt=47 ct=256 dt=5.78s (44.3 tok/s) | '| Aspect | AVX2 on AMD Zen 4 | AVX-512 on AMD Zen 4 | |---|-'
+  req2: pt=38 ct=256 dt=5.65s (45.3 tok/s) | '## 1. Where these functions appear  A typical modern Transfo'
+  AGGREGATE: 768 completion toks in 5.79s = 132.6 tok/s

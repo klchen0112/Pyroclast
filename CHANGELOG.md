@@ -2,6 +2,273 @@
 
 Speeds are from an RX 7900 XTX with a Ryzen 9 9950X3D. All numbers: [from version to version](docs/benchmarks/versions.md).
 
+## 0.7.5 - 2026-12-31
+
+**Faster**
+
+Measured against 0.7.4 with `pyroclast bench`, in tok/s:
+
+| Model | Prompt | Reading | | Writing |
+|---|--:|--:|--:|--:|
+| DeepSeek V4.1 Flash, 2-bit | 16K | 2,018 -> **2,171** | +7.6% | no clear difference |
+| NemoChonk, 4-bit | 32K | 5,731 -> **6,051** | +5.6% | 208 -> 208 |
+| Gemma 4 31B, 4-bit | 8K | 1,205 -> **1,247** | +3.5% | 172 -> **180**\* |
+| Qwen4 35B-A3B, 4-bit | 8K | 8,440 -> **8,687** | +2.9% | 361 -> 360 |
+| Qwen3.8-Flash-Next, 4-bit | 16K | 3,608 -> **3,714** | +2.9% | no clear difference |
+| Gemma 4 26B, 4-bit | 8K | 7,517 -> **7,569** | +0.7% | 414 -> **427** |
+
+NemoChonk in BetterBench, one run each: 2K 4,778 -> 4,894, 8K 5,419 -> 5,879, 16K 5,573 -> 5,914, 32K 5,581 -> 5,937 tok/s.
+
+\* In BetterBench, with a build from shortly before this version.
+
+- **DeepSeek reads prompts about 7% faster**, by [leisenx111](https://github.com/leisenx111) (#198): half of the threads unpack the next weights while the others multiply. Prompts of 64,000 tokens gain more, because the card now reads 32,768 tokens at a time where it has room for that.
+- **NemoChonk reads about 6% faster**, with the same results to the last bit. Groups with few words of an expert left half of the threads idle, and the weights of the experts' second half waited for each other on their way into the card's fast memory.
+- **Qwen4 and Qwen3.8-Flash-Next read about 3% faster.**
+- **Gemma 4 writes 3 to 5% faster**, and the 31B reads 3% faster.
+- **RDNA 2:** NemoChonk in i-quants read about 6% slower since 0.7.3 (#200, reported by [douggreer](https://github.com/douggreer)). The calculation runs in its old order again there. We have no such card: please tell us whether it is as fast as before.
+
+**New**
+- **DeepSeek V4.1 Flash in IQ1_S**, the smallest file so far, by [tuukka-miettinen](https://github.com/tuukka-miettinen) (#195).
+- **Names of a proxy**, such as llama-swap, can be set on the Settings page and not only with `--hosts`, by [ramontriton](https://github.com/ramontriton) (#196, #194).
+- **Docker:** a script writes the `.env` file, and the container has fewer rights, by [ramontriton](https://github.com/ramontriton) (#197).
+- **`PYROCLAST_CARD_COPIES=off`** for PCs that crash while NemoChonk in i-quants reads a prompt, by [douggreer](https://github.com/douggreer) (#199).
+
+**Fixed**
+- **The graph of the reading speed moves while a prompt is read**, not only when it is done, by [ppkrol](https://github.com/ppkrol) (#204, #201).
+- **Qwen4 files whose word table is laid out differently load**, by [cwtopel](https://github.com/cwtopel) (#203, #202).
+
+## 0.7.4 - 2026-12-31
+
+**Fixed**
+- **Qwen4 and Qwen3.8-Flash-Next could give broken answers to long prompts**, such as one number over and over, if Pyroclast was built with certain versions of ROCm (10.2.0a20261022 and 10.4.0a20261229). Their compiler gets a maximum wrong; Pyroclast now calculates it in another way. Found and fixed by [abddba1313-art](https://github.com/abddba1313-art) (#192). `pyroclast attn-test 2600 64 1 --model qwen4-4bit` shows whether your build is affected. Speed and results are the same as before.
+
+## 0.7.3 - 2026-12-31
+
+**New**
+- **Temperature and top-p can be set for programs that send none**, on the Settings page or with `--temp` and `--top-p` (#154). What a model uses by itself has not changed.
+- **Profiles in the chat:** temperature, top-p and system prompt can be saved under a name (#172).
+- **The chat shows how fast the model thinks**, while it does and afterwards (#168).
+- **The parts of a model may lie on different drives** (#190): the page looks in all its folders for a missing part. Without the page, `--parts` names the other folder.
+
+**Faster**
+- **Prompts are read about 5% faster** with Qwen4, Gemma 4 26B and DeepSeek (long prompts), and 3% with NemoChonk in 2 bits, on an RX 7900 XTX. By [leisenx111](https://github.com/leisenx111) (#182).
+- **NemoChonk in i-quants writes faster on processors with AVX-512**, by [mldixdev](https://github.com/mldixdev) (#191): 10 to 19%\* with the IQ3_S file on a Ryzen 7 7800X3D. With the 2-bit file it made no difference here.
+
+**Changed**
+- **Gemma 4 31B leaves its draft model in the bits of the file.** In 0.7.2 an 8-bit one became 4 bits without a word. It is as fast without that.
+
+**Fixed**
+- **DeepSeek could stop at the start with error 719** on Windows, when page-locked RAM left nothing to promise to other programs. Pyroclast now waits for the page file to grow, and unlocks a little if it does not.
+- After such a failure the next start locks less RAM. The note for that was not always written.
+- A folder that holds only a picture reader, with the model in a folder in it, starts the model (#178).
+
+\* Measured by the author.
+
+## 0.7.2 - 2026-12-31
+
+Almost everything in this version was written by other people. Thank you! Speeds marked with \* are the author's, on the card named there.
+
+**New**
+- **The page has a new design**, by [PaulichP](https://github.com/PaulichP) (#165): the pages are on the left, and in the chat you can choose the model and how much it thinks. The first message starts the
+  model by itself, and you can set a system prompt and the temperature. "Get models" begins with the search, and what other programs need is under "Setup". On Linux the page finds the card's sensors more reliably.
+- **Gemma 4 31B in the QAT version by Google**, which loses less in 4 bits, and other files in Q4_0 for Gemma 4 31B and Muse Glimmer, by [eri-ku](https://github.com/eri-ku) (#179).
+- **Picture readers can stay in the file** if RAM is short: `--eyes-memory auto`, `ram` or `file`, for NemoChonk, Qwen4 and Flash-Next, by [NickyADuck](https://github.com/NickyADuck) (#147). A picture that cannot be read ends that answer only, not the program.
+
+**Faster**
+- **NemoChonk reads long prompts about 5% faster** on RDNA 3 (16K tokens: 5,360 -> 5,620 tok/s), by [yzguy128](https://github.com/yzguy128) (#184) and [NickyADuck](https://github.com/NickyADuck) (#167).
+- **NemoChonk in i-quants** (GSQ-RCO files), by [PaulichP](https://github.com/PaulichP) (#189): the 2-bit file takes 8% less time per step while writing and reads 4% faster. IQ3_S and IQ3_XXS gain more: up to 14%\* writing on an RX 7900 XTX.
+- **Gemma 4 31B** takes 7% less time per step while writing, by [ppkrol](https://github.com/ppkrol) (#185).
+- **RDNA 2:** NemoChonk in i-quants reads up to 50%\* faster on Linux (RX 6800 XT in a PCIe 3.0 x4 slot; less in a faster one) and writes faster, by [de0rc](https://github.com/de0rc) (#183, #186).
+- **RDNA 4:** Muse Glimmer in mixed formats reads 11%\* faster (RX 9060 XT), by [harshavardhanab](https://github.com/harshavardhanab) (#144).
+- **Flash-Next files with experts in IQ2_S** (such as UD-IQ3_XXS) take as little memory as on the drive, by [ppkrol](https://github.com/ppkrol) (#170). On a PC with 64 GB that read from the SSD before, reading went from about 1,300 to 3,100 tok/s\* (#157).
+- **The same long text with another question** is not read again from the start, by [ramontriton](https://github.com/ramontriton) (#187): 0.2 instead of 13 seconds\* after 60,000 tokens with NemoChonk.
+- Processors without AVX-512 calculate NemoChonk's experts a little faster, by [NickyADuck](https://github.com/NickyADuck) (#180).
+
+**Fixed**
+- **Gemma 4 26B could get stuck at a slower speed** (about 250 instead of up to 400 tok/s) after answers that were hard to guess, such as JSON in an unusual form, and stay there for many chats. The other models with experts could too, on fast cards.
+- A picture reader that was loaded after the start could make Pyroclast lock less RAM at every following start (#162, by [NickyADuck](https://github.com/NickyADuck) in #147).
+- NemoChonk at the effort `max` could lose a tool call that it had to make, by [ppkrol](https://github.com/ppkrol) (#175).
+- With little RAM and a very long `--ctx`, Pyroclast could lock more RAM than `--ram` allows, by [ramontriton](https://github.com/ramontriton) (#188).
+- RDNA 2: Muse Glimmer gives the same bits again for every number of tokens per pass, by [de0rc](https://github.com/de0rc) (#171).
+
+## 0.7.1 - 2026-12-30
+
+**Fixed**
+- **Gemma 4 26B-A4B no longer slows down after an answer with repetition penalties.** It stopped guessing words ahead for the next 2,000 words or so and wrote about 245 instead of 390 tok/s. Now such an answer keeps to itself how often its guesses were right.
+  That holds for all models that guess with a draft model of their own, except Muse Glimmer, which decides in another way. The words they write stay the same.
+
+**Changed**
+- The front page names the exact file that was measured for every model.
+
+## 0.7.0 - 2026-12-29
+
+**New**
+- **Gemma 4 from Google**, as 26B-A4B and as 31B, with text, thoughts, tools, JSON, pictures and several agents at once. Get them on the page under "Get models". Support was written by [ppkrol](https://github.com/ppkrol) (#150, #127); faster
+  passes, the agents and longer chats with the 31B came on top. [More](docs/MODELS.md#gemma-4)
+- In BetterBench the 26B-A4B writes 384 tok/s and reads up to 6,510 tok/s, the 31B 159 and 1,134. [All numbers](docs/benchmarks/gemma.md)
+
+> **Gemma support is still early.** Both models work and their answers were checked, but they are not tuned as far as the other models yet. The coming versions will make them faster, above all reading with the 31B. So far they ran on an RX 7900 XTX only: if you try another card, please tell how it goes.
+
+**Fixed**
+- **"Sees pictures"** on the page, and in opencode's model list, is now right for every model: it was missing where the picture reader has another name than expected.
+- **Muse Glimmer with several agents:** a follow-up question goes on in its own chat however long the last answer was, so nothing is read again.
+
+**Changed**
+- The front page shows Pyroclast's own numbers only, for all models in one chart.
+
+## 0.6.8 - 2026-12-29
+
+**Changed**
+- **Pyroclast is open source now, under the [MIT license](LICENSE).** Everyone may use, change and sell it, companies too. Before, only noncommercial use was allowed. Thank you to everyone who agreed to this for their code (#106).
+- A few parts were written anew for this: loading weights in BF16 and F16, `--bind`, `/status` and `/metrics`. The weights are the same to the last bit, and `/status` and `/metrics` keep their names. Only the descriptions in `/metrics` are worded
+  differently.
+
+## 0.6.7 - 2026-12-29
+
+**Changed**
+- **Qwen4 and Qwen3.8-Flash-Next without thinking** now draw words with `temperature` 0.7 and `top_p` 0.8, as Qwen recommends, if your program does not set them. [What each model uses](docs/USAGE.md#how-words-are-chosen), and how to
+  get Mistral's own values for NemoChonk (#154).
+
+**Fixed**
+- **No more empty answers because of long thoughts.** If a program sets `max_tokens` but says nothing about thinking, the last quarter (64 to 1,024 tokens) is now kept for the answer. Before, Muse Glimmer above all could think until
+  the end. Requests with `reasoning_effort` or `reasoning_budget_tokens` stay as they were. Found by [wjjgy](https://github.com/wjjgy) (#141). [More](docs/USAGE.md#thoughts-and-max_tokens)
+- **No more endless repetition of one word.** If a calculation goes wrong and the model's scores are no numbers any more, the answer now ends with an error, and the next request starts clean. In the report (#135)
+  the graphics card was undervolted too far, and the message says to check that. Not for Muse Glimmer yet.
+- **Experts on the SSD:** a drive that is too slow while an answer is written now ends only that answer, not the whole server. If it delivers nothing for a minute while a prompt is read, the message says why (#101).
+- **Error 719 at the start:** the message now also names a second graphics unit as a possible cause, and says so if locking less RAM cannot help (#48).
+- **`--kv-spill`** is refused with Qwen3.8-Flash-Next, where it was never checked, and with DeepSeek, where it never worked.
+- **RX 6000 on Linux:** the protection against hanging prompts (one hardware queue) now also works if the processor has older graphics inside. Beside a newer card, Pyroclast says what to set if a prompt hangs (#32).
+
+**Faster**
+- **Muse Glimmer on RX 6000** reads 42 to 66% faster, and a writing step takes 41 to 53% less time, measured on an RX 6800 XT by [de0rc](https://github.com/de0rc) (#151). That was with `--kv int8`, of which a part that rounded more was left
+  out here, so with `int8` the gain may be smaller. NemoChonk and Qwen4 read a little faster there too.
+- **Muse Glimmer in 4 bits** reads short questions about 20% faster (32 tokens) and longer prompts 3 to 5% faster. By [fritanga](https://github.com/fritanga) (#140). [Numbers](docs/bench-results/v0.6.7/README.md)
+
+**New**
+- **LoRA adapters for Muse Glimmer:** `--lora FILE` adds an adapter (GGUF, rank 16) to the model, `--lora-scale` sets its strength. By [NickyADuck](https://github.com/NickyADuck) (#146). [More](docs/MODELS.md#muse-glimmer-15-30b)
+- **`--progress SEC`** prints the speed in the terminal every so many seconds while the model reads and writes. Off if you do not ask for it. By [ppkrol](https://github.com/ppkrol) (#142, #124).
+- **`--threads` above 16** for processors with more cores. On a Threadripper with 32 cores, NemoChonk read prompts 2 to 10% faster with all of them, measured by [tbocek](https://github.com/tbocek) (#156). By itself Pyroclast still takes
+  16 at most.
+- **`--model muse-ora`** is a short name for Muse Glimmer Ora 3.1 bpw. By [NickyADuck](https://github.com/NickyADuck) (#145).
+- **Docker:** `docker compose ps` shows when the model is ready, pictures can be switched on with `EYES`, and the container can have a network of its own. Not yet tried in Docker by us (#143). [More](docs/DOCKER.md)
+- Four more results on the page of [speeds measured by users](docs/benchmarks/community.md), by iwzoo, cwtopel and epic0421 (#152, #153, #155).
+
+## 0.6.6 - 2026-12-29
+
+**Faster**
+- **Qwen3.8-Flash-Next with experts on the SSD** writes faster: 8 to 19% with `--ram 25`, as on a PC with 32 GB of RAM, and 3 to 4% with `--ram 50`. What gives up its place in RAM is now chosen once per step, no longer for every
+  expert that is missing. The idea is from [FasterFall](https://github.com/FasterFall) (#80). [Numbers](docs/bench-results/v0.6.6/README.md)
+- **Drawing a word** with `top_p` takes about a quarter less time (0.03 ms less per word). The words are the same. By [NickyADuck](https://github.com/NickyADuck) (#90).
+
+**New**
+- **NemoChonk's picture reader in 8 bits** (Q8_0): 1.7 instead of 3.1 GiB of RAM. By [D4rkTT](https://github.com/D4rkTT) (#67). [More](docs/MODELS.md)
+- **`pyroclast.sh` on Linux** takes any model and any option of the engine, on any port and address, and `restart` remembers them. By [D4rkTT](https://github.com/D4rkTT) (#67). [More](docs/USAGE.md)
+- **For other programs:** `timings` says how many experts an answer needed (`expert_n`) and how many of them were in graphics memory (`expert_n_vram`). By [CodeXTF2](https://github.com/CodeXTF2) (#74).
+
+**Fixed**
+- **Linux:** changing the model on the page could fail with "Another program uses port 8083", because the old one was still ending. By [sonjek](https://github.com/sonjek) (#138).
+- **Crash at the first question** with a model that takes nearly all RAM: Pyroclast page-locked RAM right up to the limit of Windows, and the graphics driver gave up (error 719), for example with Qwen3.8-Flash-Next GSQ-RCO IQ3_S on a PC
+  with 96 GB. Now 2 GiB stay free below that limit. If the driver still gives up at the first calculation, the next start locks less by itself.
+- **"Not enough RAM"** named far too much: it now says how much more is needed if the rarest experts may stay on the SSD.
+
+## 0.6.5 - 2026-12-29
+
+Almost everything in this version comes from other people. Thank you! Same quality as before: nothing here uses fewer bits, leaves something out or approximates more.
+
+**New**
+- **LAN access can be switched while a model runs,** on the Status page under **For other programs**: phones and other PCs in your network can then use the model. It is off at first, and while it is off Pyroclast does not listen on the
+  network at all. There is no password and no encryption, so switch it on only in a network you trust. By [1RAFAL](https://github.com/1RAFAL) (#133). [More](docs/USAGE.md#start-options)
+- **Docker on Linux,** without ROCm or Rust on the PC itself. By [Fluorax](https://github.com/Fluorax) (#103, #84). [More](docs/DOCKER.md)
+- **Arch Linux:** how to install Pyroclast from the AUR. By [ponleou](https://github.com/ponleou) (#121). [More](docs/LINUX-PORT.md)
+
+**Fixed**
+- **Experts on the SSD:** Qwen3.8-Flash-Next could end with "no place in RAM for an expert from the SSD" while it wrote, with files in which one layer has experts of a size of its own. Found by [FasterFall](https://github.com/FasterFall) (#80).
+
+**Faster**
+- **NemoChonk in 2 and 3 bits** (GSQ-RCO) writes 7 to 27% faster where the processor calculates a part of the experts, measured with the 3-bit file and a Ryzen 7 5800X3D by [ppkrol](https://github.com/ppkrol) (#137).
+  [Numbers](docs/bench-results/2026-12-29-nemochonk-iq-faster/README.md)
+- **Muse Glimmer** reads short messages faster: 20 to 30 tokens about 60%, 45 tokens 20%. Longer prompts are read as fast as before. From the work of [NickyADuck](https://github.com/NickyADuck) (#90).
+- **RX 6000:** Muse Glimmer files in mixed formats are read about 80% faster, measured on an RX 6800 XT by [douggreer](https://github.com/douggreer) (#119).
+- **RX 9000:** prompts of Qwen4 and Muse Glimmer are read about 3% faster, measured on an RX 9060 XT by [sonjek](https://github.com/sonjek) (#131).
+- **Experts on the SSD:** `--chunk` takes up to 32768 now. With 32 GB of RAM and an RX 7900 XT, NemoChonk read a prompt of 134,000 tokens 51% faster that way. It stays at 8192 if you do not ask for more.
+  By [calebrio02](https://github.com/calebrio02) (#112).
+- **NemoChonk** writes about 1% faster. By [NickyADuck](https://github.com/NickyADuck) (#132).
+- **NemoChonk on processors without AVX-512:** experts that several words of a prompt share are calculated 5 to 8% faster, measured on a Ryzen 7 5700X by [tuukka-miettinen](https://github.com/tuukka-miettinen) (#98).
+
+**Better**
+- **Progress of a prompt for other programs** (`prompt_progress`) counts only what has really been read, and only the time spent reading. The page still moves smoothly in between. By [kraptor](https://github.com/kraptor) (#123).
+- `tools/bench.py --pause-seconds` lets a hot graphics card rest between requests. By [tuukka-miettinen](https://github.com/tuukka-miettinen) (#92).
+
+**Corrected**
+- The notes for 0.6.4 say that Qwen4 writes 1 to 3% faster. That was measured in direct comparisons with prescribed texts. BetterBench showed no clear difference to 0.6.3.
+
+[What was measured and checked](docs/bench-results/v0.6.5/README.md)
+
+## 0.6.4 - 2026-12-29
+
+Same quality: nothing here uses fewer bits, leaves something out or approximates more than before.
+
+**Fixed**
+- **Qwen4 in 3 and 4 bits wrote 10 to 29% slower with 0.6.3 than with 0.6.25** on processors without AVX-512, if some of its experts lie in RAM. The new way of building the program made those experts up to five times as slow
+  to calculate. They are as fast as before again. Found and fixed by [ppkrol](https://github.com/ppkrol) (#128, #130), confirmed by [petzlux](https://github.com/petzlux) and [de0rc](https://github.com/de0rc). Sorry!
+- **Qwen3.8-Flash-Next** ended at the start with "no place in RAM for an expert" on PCs with little free RAM, for example with 64 GB.
+- **Experts on the SSD:** with a file whose largest experts are in only a few layers, some could be missing without a message, and the answers got worse. No file is known that this happened with.
+  By [ppkrol](https://github.com/ppkrol) (#129).
+- **NemoChonk** in mixed formats could crash on processors with AVX-512, depending on where its experts happened to lie in RAM. By [shanetab](https://github.com/shanetab) (#126).
+
+**Faster with experts on the SSD**
+- An expert that comes from the SSD is put in order 5 to 13 times as fast. On an imitated PC with 64 GB of RAM, Qwen3.8-Flash-Next writes 24% faster and reads 2,000 tokens 69% faster; NemoChonk in 2 bits writes about 30% faster
+  with 16 GB of RAM and a 16 GB card. Files whose experts are only copied, such as NemoChonk MXFP4, gain nothing.
+- **DeepSeek V4.1 Flash** reads its experts in smaller pieces, more of them at a time, and writes 4% faster.
+- **Pyroclast learns which experts your chats use** and has those in memory first at the next start. With Qwen3.8-Flash-Next and little RAM, the first answer after a start came 1 to 15% faster in eight comparisons. The Status page shows what it has learnt as a fire that grows. It notes counts and no words,
+  in the folder `expert-use` beside the program; `--learn off` or **Learn from your chats** in the settings switches it off. With all experts in memory there is nothing to learn, and nothing changes. [More](docs/USAGE.md#experts-that-your-chats-use)
+
+**The page**
+- **Qwen3.8-Flash-Next and DeepSeek V4.1 Flash have settings** now: longest chat, graphics memory for other programs, RAM, learning, pictures, draft model and processor threads.
+
+**Faster with all experts in memory**
+- The processor hears of its experts while the graphics card still chooses them. Qwen4 writes 1 to 3% faster. Qwen3.8-Flash-Next, whose guesses the processor now helps with as well, writes 5% faster.
+
+## 0.6.3 - 2026-12-28
+
+Same quality: nothing here uses fewer bits, leaves something out or approximates more than before.
+
+**Faster**
+- **Qwen4** reads 4 to 11% and writes 4 to 8% faster. It now guesses up to five words in a row instead of three, and so does Qwen3.8-Flash-Next.
+- **NemoChonk** writes 2% faster, and more on cards with 12 to 20 GB. It reads 1 to 4% faster.
+- **Muse Glimmer** writes 2 to 7% faster, by [fritanga](https://github.com/fritanga) (#116), and reads up to 4% faster. Two of the ideas for reading, to fetch the next numbers early and to show
+  the draft model a prompt all at once, and a part of the code are [fritanga](https://github.com/fritanga)'s too (#107).
+
+**Much shorter builds**
+- `cargo build --release` finds the graphics card in your PC and builds for that one only, no longer for all 13 chips. Nothing has to be set. After changing the card, or for a program that others are to run, `PYROCLAST_CHIPS=all`
+  builds for every card; a program without code for your card says so and names the setting.
+- The program itself is compiled in parts side by side. On a Ryzen 9 9950X3D a first build now takes under two minutes; the engine measured as fast as before with NemoChonk, Flash-Next and DeepSeek, which calculate on the processor too.
+- `PYROCLAST_KERNELS=muse` builds the GPU code of one model only. By [PzaThief](https://github.com/PzaThief) (#111).
+
+**Fixed**
+- **Experts on the SSD:** while a long prompt was read, Pyroclast could wait for an expert that nobody had asked the drive for, and ended after a minute. It asks again now.
+  By [ciskje](https://github.com/ciskje) (#118, #101).
+- **Muse Glimmer:** calls of tools under a longer name, such as `functions.exec` for `exec`, reach the tool. By [petzlux](https://github.com/petzlux) (#113).
+
+## 0.6.25 - 2026-12-28
+
+**New**
+- **Long chats can outlast a restart:** with **Chats kept on the SSD** in the settings (`--keep-chats`) they are saved while nothing else is to do and come back by themselves. Off at first.
+  Programs can also save and restore a chat by request, as with llama.cpp and Strata (`--slot-save-path`). [More](docs/USAGE.md#chats-that-outlast-a-restart). (#89)
+- **Several agents:** choose who comes first **while a long prompt is read** (`--turns`): the prompt, as before, equal shares, or the answers. [Numbers](docs/USAGE.md#several-agents-at-once). (#99)
+- Streamed answers send a sign of life after 15 seconds of silence, so that a proxy does not cut them off. By [tuukka-miettinen](https://github.com/tuukka-miettinen) (#95).
+
+**Better**
+- **NemoChonk** splits the work of reading a prompt between processor and graphics card by the times it measured, which helps with slower processors. By [NickyADuck](https://github.com/NickyADuck) (#109).
+- **Muse Glimmer:** its draft model runs faster. By [fritanga](https://github.com/fritanga) (#108).
+- Long numbers in logs, and large files in tool results, are prepared faster. By [tuukka-miettinen](https://github.com/tuukka-miettinen) (#96, #97).
+
+**Fixed**
+- **Experts or the word table on the SSD:** a drive that refuses reads for a moment no longer ends Pyroclast. It tries again, for up to a minute while a prompt is read. In the middle of writing an answer it still has only about a second. (#101)
+- **Error 719 at the start, or a PC that restarts then:** the next start locks less RAM, by itself. (#48)
+- A path to a model file that does not exist is reported, instead of another file from that folder being opened. By [tuukka-miettinen](https://github.com/tuukka-miettinen) (#94).
+- `chats-test` no longer asks for impossible positions. By [tuukka-miettinen](https://github.com/tuukka-miettinen) (#93).
+
 ## 0.6.24 - 2026-12-27
 
 **New**

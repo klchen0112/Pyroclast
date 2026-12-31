@@ -1,0 +1,6 @@
+type 16: at most 3.7e-7 off with AVX-512, 5.5e-7 with AVX2
+type 22: at most 3.5e-7 off with AVX-512, 5.3e-7 with AVX2
+type 18: at most 3.6e-7 off with AVX-512, 5.3e-7 with AVX2
+type 21: at most 3.7e-7 off with AVX-512, 5.6e-7 with AVX2
+test nemochonk::iq::tests::avx512_and_avx2_against_the_exact_sums ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 0.01s

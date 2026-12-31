@@ -1,0 +1,61 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 0.8 GiB of VRAM, reserving 3.50
+  RAM is short: the word table for the layers (26.8 GiB) stays on the drive: 601 thousand reads per second
+  page-locked 0.5 GiB of RAM in 0.1 s
+  weights loaded after 2.4 s (3.78 GiB in VRAM)
+  page-locking at most 32.3 GiB of RAM: with more, an earlier start failed on this PC. To try it all again, delete page-lock.txt
+  page-locked 31.8 GiB of RAM in 4.2 s; this PC gets no more, 3500 experts take a detour
+  the 7653 rarest of 25088 experts stay on the SSD
+  RAM is short: 2510 experts stay in VRAM only, 14925 others take 41.4 GiB of RAM
+  0.92 ms to fetch one of them
+  timed: 103.82 us per expert with 1 token, 792.86 with 32
+  --kv int8: keys and values of the context in 8 bits, which is not exact: answers can differ from those with f16
+  ready after 22.6 s: 5659 of 24576 experts in VRAM, context up to 262144, prompts in chunks of 16384, 111 us per expert over PCIe
+  reading prompts: this processor takes 2.2 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 5.2 times to calculate, and gets less to do
+chunk of 16384 tokens: GPU 7695.4 ms from first to last stamp, host 7720.9 ms
+  waiting for experts from RAM or the SSD        2425.4 ms  31.5 %
+  streamed experts                               1213.4 ms  15.8 %
+  attention, look up                              887.4 ms  11.5 %
+  linear attention, projection                    732.5 ms   9.5 %
+  mix                                             461.3 ms   6.0 %
+  linear attention, output                        400.5 ms   5.2 %
+  enter after experts                             296.3 ms   3.9 %
+  attention, projection                           192.7 ms   2.5 %
+  enter                                           188.7 ms   2.5 %
+  linear attention, recurrence                    166.2 ms   2.2 %
+  experts in VRAM                                 152.7 ms   2.0 %
+  attention, output                               145.1 ms   1.9 %
+  waiting for the CPU's experts                   117.0 ms   1.5 %
+  shared expert                                   102.8 ms   1.3 %
+  router, route                                    90.7 ms   1.2 %
+  attention, search                                52.3 ms   0.7 %
+  linear attention, convolution                    28.8 ms   0.4 %
+  linear attention, norm                           20.0 ms   0.3 %
+  attention, prepare                               16.0 ms   0.2 %
+  lists to the GPU                                  5.1 ms   0.1 %
+  experts fetched ahead                             0.7 ms   0.0 %
+chunk of 16384 tokens: GPU 7255.5 ms from first to last stamp, host 7259.6 ms
+  waiting for experts from RAM or the SSD        1932.5 ms  26.6 %
+  attention, look up                              980.7 ms  13.5 %
+  streamed experts                                962.4 ms  13.3 %
+  linear attention, projection                    732.8 ms  10.1 %
+  mix                                             466.6 ms   6.4 %
+  experts in VRAM                                 431.9 ms   6.0 %
+  linear attention, output                        419.4 ms   5.8 %
+  enter after experts                             313.0 ms   4.3 %
+  attention, projection                           196.6 ms   2.7 %
+  enter                                           185.5 ms   2.6 %
+  linear attention, recurrence                    149.6 ms   2.1 %
+  attention, output                               133.0 ms   1.8 %
+  shared expert                                   104.1 ms   1.4 %
+  router, route                                    93.0 ms   1.3 %
+  attention, search                                72.2 ms   1.0 %
+  linear attention, convolution                    24.1 ms   0.3 %
+  waiting for the CPU's experts                    18.5 ms   0.3 %
+  linear attention, norm                           17.6 ms   0.2 %
+  attention, prepare                               16.3 ms   0.2 %
+  lists to the GPU                                  4.8 ms   0.1 %
+  experts fetched ahead                             0.9 ms   0.0 %
+round 1: read 32768 tokens in 15.134 s = 2165 tok/s  (waiting 7.68, planning 7.18, CPU 0.00, end 0.01 s)
+60 passes
+chunk of 64 tokens: GPU -0.0 ms from first to last stamp, host 2499.0 ms
+         wrote 64 tokens: 26.3 tok/s, 56.7% of experts in VRAM, 207.8 cold per token, CPU 26.05 ms per token, 1237 swaps, 9.21 from the SSD per token (3.70 ms), 1.05 tokens per pass (4 of 7 guesses right)

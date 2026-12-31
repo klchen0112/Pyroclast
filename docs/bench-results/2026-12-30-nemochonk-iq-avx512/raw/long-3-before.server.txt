@@ -1,0 +1,13 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX-512 | other programs hold 1.3 GiB of VRAM, reserving 4.00
+  page-locked 0.8 GiB of RAM in 0.1 s
+  weights loaded after 3.0 s (2.85 GiB in VRAM)
+  page-locked 36.6 GiB of RAM in 3.2 s
+  timed: 98.57 us per expert with 1 token, 511.21 with 32
+  ready after 15.7 s: 6240 of 14336 experts in VRAM, context up to 1048576, prompts in chunks of 16384, 101 us per expert over PCIe
+listening on http://127.0.0.1:8083/v1
+22:30:25Z read 225776 of 225776 tokens in 55.13 s | wrote 1200 at 129.4 tok/s, 1.71 per pass, 84% of experts in VRAM | length
+22:30:38Z read 12782 of 225774 tokens in 3.45 s | wrote 1200 at 126.4 tok/s, 1.58 per pass, 87% of experts in VRAM | length
+22:30:51Z read 12778 of 225770 tokens in 3.43 s | wrote 1200 at 131.0 tok/s, 1.86 per pass, 82% of experts in VRAM | length
+22:31:02Z read 12784 of 225776 tokens in 3.45 s | wrote 1200 at 146.4 tok/s, 1.94 per pass, 88% of experts in VRAM | length
+22:31:15Z read 12782 of 225774 tokens in 3.45 s | wrote 1200 at 126.7 tok/s, 1.52 per pass, 88% of experts in VRAM | length
+22:31:28Z read 12778 of 225770 tokens in 3.33 s | wrote 1200 at 132.8 tok/s, 1.76 per pass, 85% of experts in VRAM | length

@@ -1,5 +1,6 @@
 // The tokenizers, read from the GGUF metadata: Tekken v15 (NemoChonk), Qwen3.5 (Qwen4), DeepSeek's and Muse Glimmer's, which cuts text like
 // GPT-4o's. All are byte-level BPE and differ in how text is cut into pieces first, and in where the control tokens are.
+// Gemma 4's joins characters instead of bytes, in the order of a list of its own, and does not cut text into words: see `Joins`.
 use crate::gguf::{Gguf, Value};
 use crate::unicode::{RUNS, SIGNS};
 use std::collections::HashMap;
@@ -25,11 +26,11 @@ pub const SETTINGS: u32 = 36;
 pub const SETTINGS_END: u32 = 37;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Family { Tekken, Qwen, Muse, DeepSeek }
+pub enum Family { Tekken, Qwen, Muse, DeepSeek, Gemma }
 impl Family {
     /// By the header of a model's file.
     pub fn of(g: &Gguf) -> Family {
-        match g.meta.get("tokenizer.ggml.pre") { Some(Value::Str(p)) if p.starts_with(b"qwen") => Family::Qwen, Some(Value::Str(p)) if p == b"llama4" || p == b"inkling2" => Family::Muse, Some(Value::Str(p)) if p == b"joyai-llm" => Family::DeepSeek, _ => Family::Tekken }
+        match g.meta.get("tokenizer.ggml.pre") { Some(Value::Str(p)) if p.starts_with(b"qwen") => Family::Qwen, Some(Value::Str(p)) if p == b"llama4" || p == b"inkling2" => Family::Muse, Some(Value::Str(p)) if p == b"joyai-llm" => Family::DeepSeek, _ if matches!(g.meta.get("tokenizer.ggml.model"), Some(Value::Str(m)) if m == b"gemma4") => Family::Gemma, _ => Family::Tekken }
     }
 }
 /// The control tokens the engine asks for. Muse has none for thoughts and tool calls: there `think` and the others are never written.
@@ -76,7 +77,90 @@ pub mod deepseek {
     pub const IMG: u32 = 129264;
 }
 
-pub struct Tokenizer { pub family: Family, /// Qwen3.8-Flash-Next: Qwen4's tokens, but prompts laid out in another way
+pub mod gemma {
+    pub const EOS: u32 = 1;
+    pub const BEGIN: u32 = 2;
+    pub const TOOL: u32 = 46;
+    pub const TOOL_END: u32 = 47;
+    pub const CALL: u32 = 48;
+    pub const CALL_END: u32 = 49;
+    pub const RESULT: u32 = 50;
+    pub const RESULT_END: u32 = 51;
+    /// Stands before and after a text within tool calls and their results.
+    pub const QUOTE: u32 = 52;
+    pub const THINK_ON: u32 = 98;
+    pub const CHANNEL: u32 = 100;
+    pub const CHANNEL_END: u32 = 101;
+    pub const TURN: u32 = 105;
+    pub const TURN_END: u32 = 106;
+    pub const BYTES: u32 = 238; // <0x00>, and the other bytes after it
+    pub const IMG_START: u32 = 255999;
+    pub const IMG: u32 = 258880;
+    pub const IMG_END: u32 = 258882;
+}
+
+/// Gemma's way: a text is a row of characters, and of all neighbours that the list has, the pair that stands first in it is joined, again and
+/// again. The list is not in the order of the tokens' numbers. Spaces are written as U+2581; what is no token goes byte by byte.
+struct Joins { chars: HashMap<char, u32>, pairs: HashMap<u64, (u32, u32), std::hash::BuildHasherDefault<Mixer>> }
+/// For keys that are two token numbers: the usual hash took most of the time.
+#[derive(Default)]
+struct Mixer(u64);
+impl std::hash::Hasher for Mixer {
+    fn finish(&self) -> u64 { self.0 }
+    fn write(&mut self, _: &[u8]) { unreachable!() }
+    fn write_u64(&mut self, x: u64) { let x = (x ^ x >> 29).wrapping_mul(0x9E37_79B9_7F4A_7C15); self.0 = x ^ x >> 32; }
+}
+impl Joins {
+    const SPACE: &str = "\u{2581}";
+    fn load(g: &Gguf, toks: &[Vec<u8>], usual: &std::ops::Range<u32>) -> Result<Joins, String> {
+        let Some(Value::Strs(list)) = g.meta.get("tokenizer.ggml.merges") else { return Err("the model file does not say which tokens are joined".into()) };
+        let of: HashMap<&[u8], u32> = usual.clone().filter(|i| !(gemma::BYTES..gemma::BYTES + 256).contains(i)).map(|i| (&toks[i as usize][..], i)).collect();
+        let mut chars = HashMap::new();
+        for (t, &i) in &of { if let Ok(t) = std::str::from_utf8(t) { let mut c = t.chars(); if let (Some(x), None) = (c.next(), c.next()) { chars.insert(if t == Self::SPACE { ' ' } else { x }, i); } } }
+        let mut pairs = HashMap::with_capacity_and_hasher(list.len(), Default::default());
+        for (rank, x) in list.iter().enumerate() {
+            let Some(cut) = x.iter().skip(1).position(|&b| b == b' ').map(|i| i + 1) else { return Err(format!("pair {rank} of the tokenizer has no second half")) };
+            let (a, b) = (&x[..cut], &x[cut + 1..]);
+            let (Some(&i), Some(&j), Some(&k)) = (of.get(a), of.get(b), of.get(&[a, b].concat()[..])) else { return Err(format!("pair {rank} of the tokenizer is made of unknown tokens")) };
+            pairs.entry((i as u64) << 32 | j as u64).or_insert((rank as u32, k));
+        }
+        Ok(Joins { chars, pairs })
+    }
+    fn encode(&self, text: &str, out: &mut Vec<u32>) {
+        const NONE: u32 = u32::MAX;
+        // lines and what lies between them, though no pair has a line's end and something else
+        let mut rest = text;
+        while let Some(first) = rest.chars().next() {
+            let n = rest.find(|c: char| (c == '\n') != (first == '\n')).unwrap_or(rest.len());
+            let (piece, after) = rest.split_at(n);
+            rest = after;
+            let mut sign: Vec<char> = piece.chars().map(|c| if c == '\u{2581}' { ' ' } else { c }).collect();
+            let mut id: Vec<u32> = sign.iter().map(|c| self.chars.get(c).copied().unwrap_or(NONE)).collect();
+            let n = id.len();
+            let (mut next, mut prev): (Vec<usize>, Vec<usize>) = ((1..=n).collect(), (0..n).map(|i| i.wrapping_sub(1)).collect());
+            let pair = |id: &[u32], next: &[usize], i: usize| if next[i] >= n || id[i] == NONE { (NONE, 0) } else { self.pairs.get(&((id[i] as u64) << 32 | id[next[i]] as u64)).copied().unwrap_or((NONE, 0)) };
+            let mut best = vec![(NONE, 0); n];
+            let mut heap = std::collections::BinaryHeap::new();
+            for i in 0..n { best[i] = pair(&id, &next, i); if best[i].0 != NONE { heap.push(std::cmp::Reverse((best[i].0, i))); } }
+            while let Some(std::cmp::Reverse((rank, i))) = heap.pop() {
+                if best[i].0 != rank { continue; } // stale entry
+                let gone = next[i];
+                id[i] = best[i].1;
+                next[i] = next[gone];
+                if next[i] < n { prev[next[i]] = i; }
+                best[gone].0 = NONE;
+                for k in [i, prev[i]] { if k < n { best[k] = pair(&id, &next, k); if best[k].0 != NONE { heap.push(std::cmp::Reverse((best[k].0, k))); } } }
+            }
+            let mut i = 0;
+            while i < n {
+                if id[i] != NONE { out.push(id[i]); } else { out.extend(std::mem::take(&mut sign[i]).to_string().bytes().map(|b| gemma::BYTES + b as u32)); }
+                i = next[i];
+            }
+        }
+    }
+}
+
+pub struct Tokenizer { joins: Option<Joins>, pub family: Family, /// Qwen3.8-Flash-Next: Qwen4's tokens, but prompts laid out in another way
     pub next: bool, pub c: Control, bytes: Vec<Vec<u8>>, rank: HashMap<Vec<u8>, u32>, base: u32, usual: std::ops::Range<u32>, ascii: [u8; 128] }
 
 fn class(c: char) -> u8 { RUNS[RUNS.partition_point(|r| r.0 <= c as u32) - 1].1 }
@@ -108,7 +192,22 @@ impl Tokenizer {
                 if types[PAD as usize + 1..USUAL_END as usize].iter().any(|&t| t != 1) { return Err("the ordinary tokens are not where DeepSeek has them: this tokenizer is not supported".into()); }
                 (PAD + 1..USUAL_END, Control { eos: END, think: THINK, think_end: THINK_END, calls: PAD })
             }
+            Family::Gemma => {
+                use gemma::*;
+                for (id, want) in [(EOS, "<eos>"), (BEGIN, "<bos>"), (TOOL, "<|tool>"), (TOOL_END, "<tool|>"), (CALL, "<|tool_call>"), (CALL_END, "<tool_call|>"), (RESULT, "<|tool_response>"), (RESULT_END, "<tool_response|>"), (QUOTE, "<|\"|>"), (THINK_ON, "<|think|>"), (CHANNEL, "<|channel>"), (CHANNEL_END, "<channel|>"), (TURN, "<|turn>"), (TURN_END, "<turn|>"), (TURN_END + 1, "\n"), (BYTES, "<0x00>"), (BYTES + 255, "<0xFF>"), (IMG_START, "<|image>"), (IMG, "<|image|>"), (IMG_END, "<image|>")] {
+                    if toks.get(id as usize).map(|t| &t[..]) != Some(want.as_bytes()) { return Err(format!("token {id} is not {want:?}: this Gemma tokenizer is not supported")); }
+                }
+                (TURN_END + 1..IMG_START, Control { eos: TURN_END, think: CHANNEL, think_end: CHANNEL_END, calls: CALL })
+            }
         };
+        if family == Family::Gemma {
+            let bytes = toks.iter().enumerate().map(|(i, t)| {
+                let i = i as u32;
+                if (gemma::BYTES..gemma::BYTES + 256).contains(&i) { return vec![(i - gemma::BYTES) as u8]; }
+                if usual.contains(&i) { String::from_utf8_lossy(t).replace(Joins::SPACE, " ").into_bytes() } else { t.clone() }
+            }).collect();
+            return Ok(Tokenizer { joins: Some(Joins::load(g, toks, &usual)?), family, next: false, c, bytes, rank: HashMap::new(), base: usual.start, usual, ascii: [0; 128] });
+        }
         let base = usual.start;
         // GPT-2 byte-to-character table, reversed
         let mut back: HashMap<char, u8> = HashMap::new();
@@ -127,24 +226,39 @@ impl Tokenizer {
         }
         let mut ascii = [0; 128];
         for (i, a) in ascii.iter_mut().enumerate() { *a = class(i as u8 as char); }
-        Ok(Tokenizer { family, next: crate::is_next(g), c, bytes, rank, base, usual, ascii })
+        Ok(Tokenizer { joins: None, family, next: crate::is_next(g), c, bytes, rank, base, usual, ascii })
+    }
+    /// For tests: these words, and control tokens without text.
+    #[cfg(test)]
+    pub fn toy(family: Family, words: &[&str]) -> Tokenizer {
+        let (usual, len, c) = match family {
+            Family::Muse => (muse::BEGIN, muse::IMG + 1, Control { eos: muse::END_OF_TURN, think: muse::PAD, think_end: muse::PAD, calls: muse::PAD }),
+            Family::Qwen => (qwen::END_OF_TEXT, qwen::THINK_END + 1, Control { eos: qwen::END, think: qwen::THINK, think_end: qwen::THINK_END, calls: qwen::CALL }),
+            _ => unimplemented!(),
+        };
+        let mut bytes: Vec<Vec<u8>> = words.iter().map(|w| w.as_bytes().to_vec()).collect();
+        bytes.resize(len as usize, vec![]);
+        Tokenizer { joins: None, family, next: false, c, bytes, rank: HashMap::new(), base: 0, usual: 0..usual, ascii: [0; 128] }
     }
     pub fn bytes(&self, id: u32) -> &[u8] { self.bytes.get(id as usize).map_or(&[], |b| b) }
     pub fn is_special(&self, id: u32) -> bool { !self.usual.contains(&id) }
+    /// Whether the model ends its answer with this token. Gemma also stops where it waits for the results of its tool calls.
+    pub fn over(&self, id: u32) -> bool { id == self.c.eos || self.family == Family::Gemma && matches!(id, gemma::EOS | gemma::RESULT) }
     /// The ordinary tokens; all others are control tokens.
     pub fn usual(&self) -> std::ops::Range<u32> { self.usual.clone() }
     pub fn len(&self) -> usize { self.bytes.len() }
     /// The token a text starts with in tests.
-    pub fn first(&self) -> u32 { match self.family { Family::Tekken => BOS, Family::Qwen => qwen::START, Family::Muse => muse::BEGIN, Family::DeepSeek => deepseek::BEGIN } }
+    pub fn first(&self) -> u32 { match self.family { Family::Tekken => BOS, Family::Qwen => qwen::START, Family::Muse => muse::BEGIN, Family::DeepSeek => deepseek::BEGIN, Family::Gemma => gemma::BEGIN } }
     fn cls(&self, c: char) -> u8 { if (c as u32) < 128 { self.ascii[c as usize] } else { class(c) } }
 
     pub fn encode(&self, text: &str) -> Vec<u32> {
+        if let Some(j) = &self.joins { let mut out = Vec::with_capacity(text.len() / 3); j.encode(text, &mut out); return out; }
         let ch: Vec<(usize, char)> = text.char_indices().collect();
         let cs: Vec<(char, u8)> = ch.iter().map(|&(_, c)| (c, self.cls(c))).collect();
         let mut out = Vec::with_capacity(text.len() / 3);
         let (mut i, mut part) = (0, 0);
         while i < cs.len() {
-            let j = match self.family { Family::Qwen => split_qwen(&cs, i), Family::DeepSeek => split_deepseek(&cs, i, &mut part), f => split(&cs, i, f == Family::Muse) };
+            let j = match self.family { Family::Qwen => split_qwen(&cs, i), Family::DeepSeek => split_deepseek(&cs, i, &mut part), f => split(&cs, i, f == Family::Muse, &mut part) };
             let end = if j < ch.len() { ch[j].0 } else { text.len() };
             self.bpe(&text.as_bytes()[ch[i].0..end], &mut out);
             i = j;
@@ -190,7 +304,7 @@ impl Tokenizer {
 
 /// End of the piece starting at `i`: the Tekken v15 pattern, alternative by alternative; `muse`: with GPT-4o's differences, which are
 /// that 's 't 're 've 'm 'll 'd belong to the word before them and that long numbers are cut from the left.
-fn split(s: &[(char, u8)], i: usize, muse: bool) -> usize {
+fn split(s: &[(char, u8)], i: usize, muse: bool, number_end: &mut usize) -> usize {
     let n = s.len();
     let upper = |k: usize| matches!(s[k].1, 1 | 3 | 4); // Lu Lt Lm Lo M
     let lower = |k: usize| matches!(s[k].1, 2 | 3 | 4); // Ll Lm Lo M
@@ -198,7 +312,15 @@ fn split(s: &[(char, u8)], i: usize, muse: bool) -> usize {
     let nl = |k: usize| matches!(s[k].0, '\r' | '\n');
     let ws = |k: usize| s[k].0.is_whitespace();
     let run = |mut k: usize, f: &dyn Fn(usize) -> bool| { while k < n && f(k) { k += 1; } k };
-    let prefix = !nl(i) && !letter(i) && s[i].1 != 5;
+    if s[i].1 == 5 {
+        // Tekken groups from the right, Muse from the left. Scan to the end of the run only once.
+        if i >= *number_end { *number_end = run(i, &|k| s[k].1 == 5); }
+        let all = *number_end - i;
+        if muse { return i + all.min(3); }
+        let r = all % 3;
+        return i + if r == 0 { 3 } else { r };
+    }
+    let prefix = !nl(i) && !letter(i);
     let word = |k: usize| if muse { k + short(s, k) } else { k };
     for start in [if prefix { i + 1 } else { i }, i] {
         let u = run(start, &upper);
@@ -210,12 +332,6 @@ fn split(s: &[(char, u8)], i: usize, muse: bool) -> usize {
     for start in [if prefix { i + 1 } else { i }, i] {
         let u = run(start, &upper);
         if u > start { return word(run(u, &lower)); }
-    }
-    if s[i].1 == 5 {
-        let all = run(i, &|k| s[k].1 == 5) - i;
-        if muse { return i + all.min(3); }
-        let r = all % 3;
-        return i + if r == 0 { 3 } else { r };
     }
     let start = if s[i].0 == ' ' { i + 1 } else { i };
     let j = run(start, &|k| !ws(k) && !letter(k) && s[k].1 != 5);
@@ -283,6 +399,32 @@ fn split_deepseek(s: &[(char, u8)], i: usize, part: &mut usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn number_groups() {
+        for muse in [false, true] {
+            let text = "12345 ١٢٣٤x7";
+            let s: Vec<_> = text.chars().map(|c| (c, class(c))).collect();
+            let (mut i, mut end, mut pieces) = (0, 0, vec![]);
+            while i < s.len() {
+                let j = split(&s, i, muse, &mut end);
+                pieces.push(s[i..j].iter().map(|x| x.0).collect::<String>());
+                i = j;
+            }
+            if muse { assert_eq!(pieces, ["123", "45", " ", "١٢٣", "٤", "x", "7"]); }
+            else { assert_eq!(pieces, ["12", "345", " ", "١", "٢٣٤", "x", "7"]); }
+
+            let s = vec![('7', class('7')); 32_768];
+            let (mut i, mut end) = (0, 0);
+            while i < s.len() {
+                let n = s.len() - i;
+                let width = if muse { n.min(3) } else { (n - 1) % 3 + 1 };
+                assert_eq!(split(&s, i, muse, &mut end), i + width);
+                assert_eq!(end, s.len());
+                i += width;
+            }
+        }
+    }
+
     #[test] fn deepseek_pieces() {
         let cut = |t: &str| { let s: Vec<(char, u8)> = t.chars().map(|c| (c, class(c))).collect(); let (mut i, mut part, mut out) = (0, 0, vec![]); while i < s.len() { let j = split_deepseek(&s, i, &mut part); assert_eq!(j, split_deepseek(&s, i, &mut 0)); out.push(s[i..j].iter().map(|x| x.0).collect::<String>()); i = j; } out };
         assert_eq!(cut("Hello world, it's 12345 x"), ["Hello", " world", ",", " it", "'s", " ", "123", "45", " x"]);

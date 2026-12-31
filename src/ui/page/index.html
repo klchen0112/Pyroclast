@@ -12,120 +12,253 @@
 <script src="/chat.js" defer></script>
 </head>
 <body>
-<header>
-  <h1><svg class="logo" viewBox="0 0 760 120" role="img" aria-label="Pyroclast"><defs><linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="-64" y1="-32" x2="64" y2="32" gradientTransform="translate(-300)"><stop offset="0" stop-color="#d9581c"/><stop offset=".3" stop-color="#f0935a"/><stop offset=".5" stop-color="#fff0e0"/><stop offset=".7" stop-color="#f0935a"/><stop offset="1" stop-color="#d9581c"/></linearGradient><linearGradient id="shine-thin" gradientUnits="userSpaceOnUse" x1="-64" y1="-32" x2="64" y2="32" gradientTransform="translate(-300)"><stop offset="0" stop-color="#8a3b16"/><stop offset=".3" stop-color="#b3622f"/><stop offset=".5" stop-color="#ffc48c"/><stop offset=".7" stop-color="#b3622f"/><stop offset="1" stop-color="#8a3b16"/></linearGradient></defs><path class="thin" stroke="url(#shine-thin)" d="M70 8H77V20M70 13H73V20M110 8H117V20M110 13H113V20M170 8H177V20M170 13H173V20M240 8H247V20M240 13H243V20M330 8H337V20M330 13H333V20M420 8H427V20M420 13H423V20M450 8H457V20M450 13H453V20M570 8H577V20M570 13H573V20M660 8H667V20M660 13H663V20M750 8H757V20M750 13H753V20M40 28H33V40M40 33H37V40M40 28h10M40 33h10M50 28h10M50 33h10M80 28H87V40M80 33H83V40M100 33H93V20M100 28H97V20M120 28H127V40M120 33H123V40M170 28H163V40M170 33H167V40M170 33H177V20M170 28H173V20M210 28H203V40M210 33H207V40M210 28h10M210 33h10M220 28h10M220 33h10M250 28H257V40M250 33H253V40M290 28H283V40M290 33H287V40M290 28h10M290 33h10M300 28h10M300 33h10M310 28h10M310 33h10M340 28H347V40M340 33H343V40M380 28H373V40M380 33H377V40M380 28h10M380 33h10M390 28h10M390 33h10M400 28h10M400 33h10M410 28h10M410 33h10M420 33H427V20M420 28H423V20M453 20v20M457 20v20M540 28H533V40M540 33H537V40M540 28h10M540 33h10M550 28h10M550 33h10M580 28H587V40M580 33H583V40M620 28H613V40M620 33H617V40M620 28h10M620 33h10M630 28h10M630 33h10M640 28h10M640 33h10M650 28h10M650 33h10M660 33H667V20M660 28H663V20M680 33H673V20M680 28H677V20M680 28h10M680 33h10M690 28h10M690 33h10M730 28H723V40M730 33H727V40M730 28h10M730 33h10M740 28h10M740 33h10M750 33H757V20M750 28H753V20M80 48H73V60M80 53H77V60M80 53H87V40M80 48H83V40M110 53H103V40M110 48H107V40M160 48H153V60M160 53H157V60M160 53H167V40M160 48H163V40M250 48H243V60M250 53H247V60M250 53H257V40M250 48H253V40M283 40v20M287 40v20M343 40v20M347 40v20M373 40v20M377 40v20M453 40v20M457 40v20M583 40v20M587 40v20M660 48H667V60M660 53H663V60M723 40v20M727 40v20M40 68H33V80M40 73H37V80M40 68h10M40 73h10M50 68h10M50 73h10M60 68h10M60 73h10M70 73H77V60M70 68H73V60M120 73H113V60M120 68H117V60M150 68H143V80M150 73H147V80M150 73H157V60M150 68H153V60M210 68H203V80M210 73H207V80M210 68h10M210 73h10M220 68h10M220 73h10M250 68H257V80M250 73H253V80M283 60v20M287 60v20M343 60v20M347 60v20M373 60v20M377 60v20M453 60v20M457 60v20M540 68H533V80M540 73H537V80M540 68h10M540 73h10M550 68h10M550 73h10M583 60v20M587 60v20M600 73H593V60M600 68H597V60M600 68h10M600 73h10M610 68h10M610 73h10M620 68h10M620 73h10M630 68h10M630 73h10M663 60v20M667 60v20M723 60v20M727 60v20M33 80v20M37 80v20M143 80v20M147 80v20M203 80v20M207 80v20M253 80v20M257 80v20M270 93H263V80M270 88H267V80M340 88H333V100M340 93H337V100M340 93H347V80M340 88H343V80M360 93H353V80M360 88H357V80M420 88H427V100M420 93H423V100M500 88H507V100M500 93H503V100M533 80v20M537 80v20M583 80v20M587 80v20M663 80v20M667 80v20M723 80v20M727 80v20M20 113H13V100M20 108H17V100M20 108h10M20 113h10M30 113H37V100M30 108H33V100M130 113H123V100M130 108H127V100M130 108h10M130 113h10M140 113H147V100M140 108H143V100M190 113H183V100M190 108H187V100M190 108h10M190 113h10M200 113H207V100M200 108H203V100M240 113H233V100M240 108H237V100M240 108h10M240 113h10M250 113H257V100M250 108H253V100M280 113H273V100M280 108H277V100M280 108h10M280 113h10M290 108h10M290 113h10M300 108h10M300 113h10M310 108h10M310 113h10M320 108h10M320 113h10M330 113H337V100M330 108H333V100M370 113H363V100M370 108H367V100M370 108h10M370 113h10M380 108h10M380 113h10M390 108h10M390 113h10M400 108h10M400 113h10M410 108h10M410 113h10M420 113H427V100M420 108H423V100M440 113H433V100M440 108H437V100M440 108h10M440 113h10M450 108h10M450 113h10M460 108h10M460 113h10M470 108h10M470 113h10M480 108h10M480 113h10M490 108h10M490 113h10M500 113H507V100M500 108H503V100M520 113H513V100M520 108H517V100M520 108h10M520 113h10M530 113H537V100M530 108H533V100M570 113H563V100M570 108H567V100M570 108h10M570 113h10M580 113H587V100M580 108H583V100M600 113H593V100M600 108H597V100M600 108h10M600 113h10M610 108h10M610 113h10M620 108h10M620 113h10M630 108h10M630 113h10M640 108h10M640 113h10M650 108h10M650 113h10M660 113H667V100M660 108H663V100M710 113H703V100M710 108H707V100M710 108h10M710 113h10M720 113H727V100M720 108H723V100"/><path class="full" fill="url(#shine)" d="M10 0h60v20h-60zM90 0h20v20h-20zM150 0h20v20h-20zM180 0h60v20h-60zM270 0h60v20h-60zM360 0h60v20h-60zM430 0h20v20h-20zM520 0h50v20h-50zM590 0h70v20h-70zM670 0h80v20h-80zM10 20h20v20h-20zM60 20h20v20h-20zM100 20h20v20h-20zM140 20h20v20h-20zM180 20h20v20h-20zM230 20h20v20h-20zM260 20h20v20h-20zM320 20h20v20h-20zM350 20h20v20h-20zM430 20h20v20h-20zM510 20h20v20h-20zM560 20h20v20h-20zM590 20h20v20h-20zM700 20h20v20h-20zM10 40h60v20h-60zM110 40h40v20h-40zM180 40h60v20h-60zM260 40h20v20h-20zM320 40h20v20h-20zM350 40h20v20h-20zM430 40h20v20h-20zM510 40h70v20h-70zM590 40h70v20h-70zM700 40h20v20h-20zM10 60h20v20h-20zM120 60h20v20h-20zM180 60h20v20h-20zM230 60h20v20h-20zM260 60h20v20h-20zM320 60h20v20h-20zM350 60h20v20h-20zM430 60h20v20h-20zM510 60h20v20h-20zM560 60h20v20h-20zM640 60h20v20h-20zM700 60h20v20h-20zM10 80h20v20h-20zM120 80h20v20h-20zM180 80h20v20h-20zM230 80h20v20h-20zM270 80h60v20h-60zM360 80h60v20h-60zM430 80h70v20h-70zM510 80h20v20h-20zM560 80h20v20h-20zM590 80h70v20h-70zM700 80h20v20h-20z"/></svg></h1>
-  <canvas id="field" aria-hidden="true"></canvas>
-</header>
-<nav aria-label="Pages">
-  <a href="#status">Status</a><a href="#chat">Chat</a><a href="#models">Models</a><a href="#get">Get models</a><a href="#settings">Settings</a><a href="#setup">Setup</a>
-</nav>
-<p id="strip" hidden><span class="lamp"></span><span id="strip-name"></span><span id="strip-read"></span><span id="strip-write"></span></p>
-<p id="message" role="alert" hidden><span></span><button type="button" class="small">Close</button></p>
-
-<main>
-<section id="status" class="page" hidden>
-  <div class="panel" id="model-panel"><h2>Model</h2>
-    <p class="state"><span class="lamp"></span><strong id="state-word"></strong><span id="state-time" class="dim"></span></p>
-    <p id="model-name" class="name"></p>
-    <p id="model-about"></p>
-    <p id="model-note" class="dim"></p>
-    <div id="loading" class="bar busy" hidden><i></i></div>
-    <p id="why" class="bad" hidden></p>
-    <pre id="log" hidden></pre>
-    <p class="buttons"><button type="button" id="again" class="main" hidden></button><button type="button" id="stop" hidden>Stop</button><a class="button" id="choose" href="#models">Choose a model</a><button type="button" id="away" hidden>Put away</button></p>
-  </div>
-  <div class="two">
-    <div class="panel"><h2>Reading</h2><p class="big" id="read-big"></p><p id="read-text" class="dim"></p><p id="read-now" class="far" role="progressbar" aria-label="The prompt being read" aria-valuemin="0" aria-valuemax="100" hidden></p></div>
-    <div class="panel"><h2>Writing</h2><p class="big" id="write-big"></p><p id="write-text" class="dim"></p></div>
-  </div>
-  <div class="panel" id="agents-panel" hidden><h2>Agents</h2><p id="queue" class="note"></p><div id="agents"></div></div>
-  <div class="two wide-only" id="pasts" hidden>
-    <div class="panel"><h2>Reading speed, last minute</h2><p id="read-past-note" class="note"></p><canvas id="read-past" class="past-minute" role="img" aria-label="Reading speed in the last minute"></canvas></div>
-    <div class="panel"><h2>Writing speed, last minute</h2><p id="write-past-note" class="note"></p><canvas id="write-past" class="past-minute" role="img" aria-label="Writing speed in the last minute"></canvas></div>
-  </div>
-  <div class="panel" id="verdict" hidden><h2></h2><p><strong></strong></p><p></p></div>
-  <div class="two wide-only">
-    <div class="panel" id="pc-panel"><h2>Your PC</h2><dl class="meters" id="pc"></dl></div>
-    <div class="panel" id="use-panel" hidden><h2>The model</h2><dl class="meters" id="use"></dl></div>
-  </div>
-  <div class="panel" id="vram-panel" hidden><h2>Graphics memory</h2><p id="vram-note" class="note"></p><div id="vram"></div><ul id="vram-parts"></ul></div>
-  <div class="panel" id="facts-panel" hidden><h2>Good to know</h2><ul id="facts"></ul></div>
-  <div class="panel" id="connect" hidden><h2>For other programs</h2><p>Address: <code id="address"></code></p><p class="dim">Works with programs that speak the OpenAI API. An API key is not needed. <a href="#setup">Connect opencode</a></p></div>
-</section>
-
-<section id="chat" class="page" hidden>
-  <aside id="history">
-    <div id="tops"><button type="button" id="new" data-sign="plus">New chat</button><button type="button" id="earlier" aria-expanded="false" aria-controls="chats">Earlier chats</button></div>
-    <div id="past"><input id="seek" type="search" placeholder="Search" aria-label="Search the earlier chats" autocomplete="off" hidden><nav id="chats" aria-label="Earlier chats"></nav><p id="none-found" class="dim" hidden>No chat has these words in its title.</p></div>
-  </aside>
-  <div id="room">
-    <div id="talk" aria-live="off" tabindex="-1"></div>
-    <form id="ask">
-      <button type="button" id="latest" data-sign="down" aria-label="Go to the end" title="Go to the end" hidden></button>
-      <p id="need" hidden></p>
-      <p id="attach-note" role="status" hidden></p>
-      <div id="box">
-        <p id="amending" hidden><span>You are changing an earlier message. What came after it will be replaced.</span><button type="button" id="leave" class="small">Leave it</button></p>
-        <ul id="files" hidden></ul>
-        <textarea id="text" rows="1" placeholder="Write a message" aria-label="Message"></textarea>
-        <div class="row"><button type="button" id="attach" class="bare" data-sign="clip" aria-label="Attach files" title="Attach pictures or text files"></button><input type="file" id="pick" multiple hidden>
-          <label>Thinking <select id="effort"><option value="">automatic</option><option value="off">off</option><option value="low">little</option><option value="high">much</option><option value="max">most</option></select></label>
-          <button type="button" id="web" class="pill" aria-pressed="false" data-sign="web" title="Lets the model search the internet and open pages. What it looks for goes to DuckDuckGo.">Web</button>
-          <span class="dim keys" id="keys"></span><button type="submit" class="main round" id="send" data-sign="send" aria-label="Send" title="Send"></button><button type="button" class="round" id="halt" data-sign="halt" aria-label="Stop writing" title="Stop writing" hidden></button></div>
+<a class="skip" href="#main">Skip to content</a>
+<div id="shell">
+  <aside id="rail" aria-label="Workspace navigation">
+    <a class="rail-brand" href="#status">
+      <img src="/icon.svg" alt="" width="24" height="24">
+      <span class="rail-title">Pyroclast</span>
+    </a>
+    <nav aria-label="Pages">
+      <a href="#status"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>Status</span></a>
+      <a href="#chat"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Chat</span></a>
+      <a href="#models"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg><span>Models</span></a>
+      <a href="#get"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg><span>Get models</span></a>
+      <a href="#settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--surface-1)"/><circle cx="15" cy="12" r="2" fill="var(--surface-1)"/><circle cx="10" cy="18" r="2" fill="var(--surface-1)"/></svg><span>Settings</span></a>
+      <a href="#setup"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg><span>Setup</span></a>
+    </nav>
+    <div id="rail-engine">
+      <div id="strip" hidden>
+        <div class="strip-head"><span id="strip-name">Nothing is running</span></div>
+        <div class="strip-meta"><span id="strip-live"></span><span id="strip-hw"></span></div>
       </div>
-    </form>
-  </div>
-  <p id="drop" aria-hidden="true">Drop the files here</p>
-</section>
+      <footer class="dim"><span id="version"></span></footer>
+    </div>
+  </aside>
 
-<section id="models" class="page" hidden>
-  <div class="panel" id="here-panel"><h2>On this PC</h2>
-    <p class="row"><button type="button" id="rescan">Look again</button><a class="button" href="#get">Get models</a><span id="scan-text" class="dim" role="status"></span></p>
-    <p id="parted" role="status" hidden></p>
-    <div id="list"></div>
-  </div>
-  <div class="panel"><h2>Folders</h2>
-    <ul id="folders"></ul>
-    <form id="folder" class="row"><label class="wide">Look in another folder too <input id="path" type="text" autocomplete="off" spellcheck="false"></label><button type="submit">Save</button></form>
-  </div>
-</section>
+  <div id="workspace">
+    <p id="message" role="alert" hidden><span></span><button type="button" class="small">Close</button></p>
 
-<section id="get" class="page" hidden>
-  <div class="panel" id="jobs-panel" hidden><h2>Downloads</h2><div class="jobs"></div></div>
-  <div class="panel"><h2>Find a model</h2>
-    <p class="dim">The originals and their finetunes, from Hugging Face. Leave the words empty for the most downloaded ones. Whether a file runs here is checked before the download, and you see everything that belongs to it.</p>
-    <p id="no-curl" class="off" hidden>Downloads need the program curl, which was not found on this PC.</p>
-    <form id="search" class="row"><label>Of <select id="family"><option value="">all families</option><option value="qwen4">Qwen4 35B-A3B</option><option value="nemochonk">NemoChonk Nano 95B</option><option value="muse">Muse Glimmer 1.5 30B</option><option value="flash-next">Qwen3.8-Flash-Next</option><option value="deepseek">DeepSeek V4.1 Flash</option></select></label>
-      <label class="wide">Words in its name, or the address of a project <input id="words" type="text" autocomplete="off" spellcheck="false" placeholder="uncensored, coder, owner/name ..."></label><label>Order <select id="order"><option value="downloads">most downloaded</option><option value="likes">most liked</option><option value="lastModified">last changed</option><option value="createdAt">newest</option></select></label><button type="submit" class="main">Search</button></form>
-    <div id="sieve" hidden><span class="dim">Show</span><div id="sieve-bits" role="group" aria-label="Bits for each number"></div><button type="button" id="sieve-fit" class="pill" aria-pressed="false">Fits this PC</button><button type="button" id="sieve-off" class="small" hidden>Show all</button><span id="sieve-text" class="dim" role="status"></span></div>
-    <div id="found"></div>
-  </div>
-</section>
+    <main id="main" tabindex="-1">
+      <section id="status" class="page" hidden>
+        <header>
+          <h1><svg class="logo" viewBox="0 0 760 120" role="img" aria-label="Pyroclast"><defs><linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="-64" y1="-32" x2="64" y2="32" gradientTransform="translate(-300)"><stop offset="0" stop-color="#d9581c"/><stop offset=".3" stop-color="#f0935a"/><stop offset=".5" stop-color="#fff0e0"/><stop offset=".7" stop-color="#f0935a"/><stop offset="1" stop-color="#d9581c"/></linearGradient><linearGradient id="shine-thin" gradientUnits="userSpaceOnUse" x1="-64" y1="-32" x2="64" y2="32" gradientTransform="translate(-300)"><stop offset="0" stop-color="#8a3b16"/><stop offset=".3" stop-color="#b3622f"/><stop offset=".5" stop-color="#ffc48c"/><stop offset=".7" stop-color="#b3622f"/><stop offset="1" stop-color="#8a3b16"/></linearGradient></defs><path class="thin" stroke="url(#shine-thin)" d="M70 8H77V20M70 13H73V20M110 8H117V20M110 13H113V20M170 8H177V20M170 13H173V20M240 8H247V20M240 13H243V20M330 8H337V20M330 13H333V20M420 8H427V20M420 13H423V20M450 8H457V20M450 13H453V20M570 8H577V20M570 13H573V20M660 8H667V20M660 13H663V20M750 8H757V20M750 13H753V20M40 28H33V40M40 33H37V40M40 28h10M40 33h10M50 28h10M50 33h10M80 28H87V40M80 33H83V40M100 33H93V20M100 28H97V20M120 28H127V40M120 33H123V40M170 28H163V40M170 33H167V40M170 33H177V20M170 28H173V20M210 28H203V40M210 33H207V40M210 28h10M210 33h10M220 28h10M220 33h10M250 28H257V40M250 33H253V40M290 28H283V40M290 33H287V40M290 28h10M290 33h10M300 28h10M300 33h10M310 28h10M310 33h10M340 28H347V40M340 33H343V40M380 28H373V40M380 33H377V40M380 28h10M380 33h10M390 28h10M390 33h10M400 28h10M400 33h10M410 28h10M410 33h10M420 33H427V20M420 28H423V20M453 20v20M457 20v20M540 28H533V40M540 33H537V40M540 28h10M540 33h10M550 28h10M550 33h10M580 28H587V40M580 33H583V40M620 28H613V40M620 33H617V40M620 28h10M620 33h10M630 28h10M630 33h10M640 28h10M640 33h10M650 28h10M650 33h10M660 33H667V20M660 28H663V20M680 33H673V20M680 28H677V20M680 28h10M680 33h10M690 28h10M690 33h10M730 28H723V40M730 33H727V40M730 28h10M730 33h10M740 28h10M740 33h10M750 33H757V20M750 28H753V20M80 48H73V60M80 53H77V60M80 53H87V40M80 48H83V40M110 53H103V40M110 48H107V40M160 48H153V60M160 53H157V60M160 53H167V40M160 48H163V40M250 48H243V60M250 53H247V60M250 53H257V40M250 48H253V40M283 40v20M287 40v20M343 40v20M347 40v20M373 40v20M377 40v20M453 40v20M457 40v20M583 40v20M587 40v20M660 48H667V60M660 53H663V60M723 40v20M727 40v20M40 68H33V80M40 73H37V80M40 68h10M40 73h10M50 68h10M50 73h10M60 68h10M60 73h10M70 73H77V60M70 68H73V60M120 73H113V60M120 68H117V60M150 68H143V80M150 73H147V80M150 73H157V60M150 68H153V60M210 68H203V80M210 73H207V80M210 68h10M210 73h10M220 68h10M220 73h10M250 68H257V80M250 73H253V80M283 60v20M287 60v20M343 60v20M347 60v20M373 60v20M377 60v20M453 60v20M457 60v20M540 68H533V80M540 73H537V80M540 68h10M540 73h10M550 68h10M550 73h10M583 60v20M587 60v20M600 73H593V60M600 68H597V60M600 68h10M600 73h10M610 68h10M610 73h10M620 68h10M620 73h10M630 68h10M630 73h10M663 60v20M667 60v20M723 60v20M727 60v20M33 80v20M37 80v20M143 80v20M147 80v20M203 80v20M207 80v20M253 80v20M257 80v20M270 93H263V80M270 88H267V80M340 88H333V100M340 93H337V100M340 93H347V80M340 88H343V80M360 93H353V80M360 88H357V80M420 88H427V100M420 93H423V100M500 88H507V100M500 93H503V100M533 80v20M537 80v20M583 80v20M587 80v20M663 80v20M667 80v20M723 80v20M727 80v20M20 113H13V100M20 108H17V100M20 108h10M20 113h10M30 113H37V100M30 108H33V100M130 113H123V100M130 108H127V100M130 108h10M130 113h10M140 113H147V100M140 108H143V100M190 113H183V100M190 108H187V100M190 108h10M190 113h10M200 113H207V100M200 108H203V100M240 113H233V100M240 108H237V100M240 108h10M240 113h10M250 113H257V100M250 108H253V100M280 113H273V100M280 108H277V100M280 108h10M280 113h10M290 108h10M290 113h10M300 108h10M300 113h10M310 108h10M310 113h10M320 108h10M320 113h10M330 113H337V100M330 108H333V100M370 113H363V100M370 108H367V100M370 108h10M370 113h10M380 108h10M380 113h10M390 108h10M390 113h10M400 108h10M400 113h10M410 108h10M410 113h10M420 113H427V100M420 108H423V100M440 113H433V100M440 108H437V100M440 108h10M440 113h10M450 108h10M450 113h10M460 108h10M460 113h10M470 108h10M470 113h10M480 108h10M480 113h10M490 108h10M490 113h10M500 113H507V100M500 108H503V100M520 113H513V100M520 108H517V100M520 108h10M520 113h10M530 113H537V100M530 108H533V100M570 113H563V100M570 108H567V100M570 108h10M570 113h10M580 113H587V100M580 108H583V100M600 113H593V100M600 108H597V100M600 108h10M600 113h10M610 108h10M610 113h10M620 108h10M620 113h10M630 108h10M630 113h10M640 108h10M640 113h10M650 108h10M650 113h10M660 113H667V100M660 108H663V100M710 113H703V100M710 108H707V100M710 108h10M710 113h10M720 113H727V100M720 108H723V100"/><path class="full" fill="url(#shine)" d="M10 0h60v20h-60zM90 0h20v20h-20zM150 0h20v20h-20zM180 0h60v20h-60zM270 0h60v20h-60zM360 0h60v20h-60zM430 0h20v20h-20zM520 0h50v20h-50zM590 0h70v20h-70zM670 0h80v20h-80zM10 20h20v20h-20zM60 20h20v20h-20zM100 20h20v20h-20zM140 20h20v20h-20zM180 20h20v20h-20zM230 20h20v20h-20zM260 20h20v20h-20zM320 20h20v20h-20zM350 20h20v20h-20zM430 20h20v20h-20zM510 20h20v20h-20zM560 20h20v20h-20zM590 20h20v20h-20zM700 20h20v20h-20zM10 40h60v20h-60zM110 40h40v20h-40zM180 40h60v20h-60zM260 40h20v20h-20zM320 40h20v20h-20zM350 40h20v20h-20zM430 40h20v20h-20zM510 40h70v20h-70zM590 40h70v20h-70zM700 40h20v20h-20zM10 60h20v20h-20zM120 60h20v20h-20zM180 60h20v20h-20zM230 60h20v20h-20zM260 60h20v20h-20zM320 60h20v20h-20zM350 60h20v20h-20zM430 60h20v20h-20zM510 60h20v20h-20zM560 60h20v20h-20zM640 60h20v20h-20zM700 60h20v20h-20zM10 80h20v20h-20zM120 80h20v20h-20zM180 80h20v20h-20zM230 80h20v20h-20zM270 80h60v20h-60zM360 80h60v20h-60zM430 80h70v20h-70zM510 80h20v20h-20zM560 80h20v20h-20zM590 80h70v20h-70zM700 80h20v20h-20z"/></svg></h1>
+          <canvas id="field" aria-hidden="true"></canvas>
+        </header>
 
-<section id="settings" class="page" hidden>
-  <div class="panel"><h2>Settings</h2>
-    <p class="row"><label>For <select id="which"></select></label><span id="set-text" class="dim"></span></p>
-    <div id="options"></div>
-    <p class="buttons sticky" id="save-row"><button type="button" id="save" class="main">Save</button><button type="button" id="reset">All automatic</button><span id="saved" class="dim" role="status"></span></p>
-  </div>
-</section>
+        <div class="status-grid">
+          <div class="status-hero">
+            <div class="panel" id="model-panel"><h2>Model</h2>
+              <p class="state"><strong id="state-word"></strong><span id="state-time" class="dim"></span></p>
+              <p id="model-name" class="name"></p>
+              <p id="model-about"></p>
+              <p id="model-note" class="dim"></p>
+              <div id="loading" class="bar busy" hidden><i></i></div>
+              <div id="crash-box" class="crash-box" role="alert" hidden>
+                <div class="crash-head"><strong id="crash-title">Stopped with an error</strong></div>
+                <p id="why" class="crash-why"></p>
+                <div id="log-wrap" class="crash-log" hidden>
+                  <div class="crash-log-head"><span>Error log</span><button type="button" id="copy-log" class="ghost small">Copy</button></div>
+                  <pre id="log"></pre>
+                </div>
+              </div>
+              <p class="buttons"><button type="button" id="again" class="main" hidden></button><button type="button" id="stop" hidden>Stop</button><a class="button" id="choose" href="#models">Choose a model</a><button type="button" id="away" class="ghost" hidden>Dismiss</button></p>
+            </div>
+            <div class="two">
+              <div class="panel metric-panel"><h2>Reading</h2><p class="big" id="read-big"></p><p id="read-text" class="dim"></p><p id="read-now" class="far" role="progressbar" aria-label="The prompt being read" aria-valuemin="0" aria-valuemax="100" hidden></p></div>
+              <div class="panel metric-panel"><h2>Writing</h2><p class="big" id="write-big"></p><p id="write-text" class="dim"></p></div>
+            </div>
+          </div>
 
-<section id="setup" class="page" hidden>
-  <div class="panel"><h2>Three steps</h2><ol id="steps"></ol></div>
-  <div class="panel" id="link"><h2>opencode</h2>
-    <div id="link-top"><div><p class="state"><span class="lamp"></span><strong id="link-state" role="status"></strong></p><p id="link-text" class="dim"></p></div><button type="button" id="link-switch" class="main" hidden></button></div>
-    <p id="link-trouble" class="bad" role="alert" hidden></p>
-    <div id="link-models"></div>
-    <p id="link-note" class="dim" hidden></p>
-    <details id="link-more" hidden><summary>Do it by hand</summary><p class="row"><button type="button" class="small" id="link-copy">Copy</button><span id="link-file" class="dim"></span></p><pre id="link-json"></pre></details>
+          <div class="two wide-only" id="pasts" hidden>
+            <div class="panel"><h2>Reading speed, last minute</h2><p id="read-past-note" class="note"></p><canvas id="read-past" class="past-minute" role="img" aria-label="Reading speed in the last minute"></canvas></div>
+            <div class="panel"><h2>Writing speed, last minute</h2><p id="write-past-note" class="note"></p><canvas id="write-past" class="past-minute" role="img" aria-label="Writing speed in the last minute"></canvas></div>
+          </div>
+
+          <div class="panel" id="agents-panel" hidden><h2>Agents</h2><p id="queue" class="note"></p><div id="agents"></div></div>
+
+          <div class="panel" id="learnt-panel" hidden>
+            <h2>Learning from your chats</h2><p id="learnt-note" class="note"></p>
+            <canvas id="learnt" role="img" aria-label="A fire: the bigger it is, the more Pyroclast has learnt"></canvas>
+            <p class="learnt-summary"><strong id="learnt-text"></strong></p>
+            <dl class="meters" id="learnt-there"></dl>
+            <p class="dim learnt-help">This model is too big for your PC's memory, so part of it stays on the slower SSD. Pyroclast remembers which parts your chats use and loads those first. The bigger the fire, the more it knows.</p>
+          </div>
+
+          <div class="two wide-only status-meters">
+            <div class="panel" id="pc-panel"><h2>Your PC</h2><dl class="meters" id="pc"></dl></div>
+            <div class="panel" id="use-panel" hidden><h2>The model</h2><dl class="meters" id="use"></dl></div>
+          </div>
+
+          <div class="panel" id="verdict" hidden><h2></h2><p><strong></strong></p><p></p></div>
+
+          <div class="status-last">
+            <div class="panel" id="vram-panel" hidden><h2>Graphics memory</h2><p id="vram-note" class="note"></p><div id="vram"></div><ul id="vram-parts"></ul></div>
+            <div class="panel" id="facts-panel" hidden><h2>Good to know</h2><ul id="facts"></ul></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="chat" class="page" hidden>
+        <aside id="history">
+          <div id="tops"><button type="button" id="new" data-sign="plus">New chat</button><button type="button" id="earlier" aria-expanded="false" aria-controls="chats">Earlier chats</button></div>
+          <div id="past"><input id="seek" type="search" placeholder="Search" aria-label="Search the earlier chats" autocomplete="off" hidden><nav id="chats" aria-label="Earlier chats"></nav><p id="none-found" class="dim" hidden>No chat has these words in its title.</p></div>
+        </aside>
+        <div id="room">
+          <div id="chat-bar">
+            <div class="chat-bar-left">
+              <button type="button" id="toggle-history" class="bare small" aria-label="Hide earlier chats" aria-expanded="true" title="Hide earlier chats"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button>
+              <strong id="chat-title">New chat</strong>
+            </div>
+            <div class="chat-bar-right"><span id="chat-ctx" class="dim" hidden></span></div>
+          </div>
+          <div id="talk" aria-live="off" tabindex="-1"></div>
+          <form id="ask">
+            <button type="button" id="latest" data-sign="down" aria-label="Go to the end" title="Go to the end" hidden></button>
+            <p id="need" hidden></p>
+            <p id="attach-note" role="status" hidden></p>
+            <div id="starters" hidden></div>
+            <div id="box">
+              <p id="amending" hidden><span>You are changing an earlier message. What came after it will be replaced.</span><button type="button" id="leave" class="small">Leave it</button></p>
+              <div id="attachments-row" hidden>
+                <ul id="files" hidden></ul>
+                <button type="button" id="web-chip" class="attach-chip" hidden title="Disable web search"><span>Web search</span><span aria-hidden="true">×</span></button>
+              </div>
+              <textarea id="text" rows="1" placeholder="Ask anything..." aria-label="Message"></textarea>
+              <div class="row composer-bar">
+                <div class="menu-wrap">
+                  <button type="button" id="plus-btn" class="composer-icon-btn" aria-label="Add context" aria-haspopup="menu" aria-expanded="false" title="Attach files, web search, tuning"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+                  <div id="plus-menu" class="popover-menu" role="menu" hidden>
+                    <button type="button" class="menu-item" role="menuitem" id="menu-attach"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5.3 5.3 0 0 1-7.5-7.5l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a1.8 1.8 0 0 1-2.5-2.5l7.9-7.9"/></svg><span>Add photos and files</span></button>
+                    <button type="button" class="menu-item" role="menuitemcheckbox" aria-checked="false" id="menu-web"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18c-5-5-5-13 0-18z"/></svg><span>Web search</span><span class="menu-check" aria-hidden="true"></span></button>
+                    <div class="menu-sep" role="separator"></div>
+                    <button type="button" class="menu-item" role="menuitem" id="menu-tune"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--popover)"/><circle cx="15" cy="12" r="2" fill="var(--popover)"/></svg><span id="menu-tune-label">Tuning</span></button>
+                  </div>
+                </div>
+                <div class="composer-right">
+                  <div class="menu-wrap">
+                    <button type="button" id="model-menu-btn" class="composer-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Select model"><span id="model-menu-label">No model</span><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button>
+                    <div id="model-menu" class="popover-menu align-end" role="menu" hidden></div>
+                  </div>
+                  <div class="menu-wrap">
+                    <button type="button" id="effort-menu-btn" class="composer-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Thinking effort"><span class="dim">Effort</span><span id="effort-menu-label">Auto</span><svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></button>
+                    <div id="effort-menu" class="popover-menu align-end compact" role="menu" hidden>
+                      <div class="menu-label">Effort</div>
+                      <button type="button" class="menu-item" role="menuitemradio" data-effort=""><span class="menu-check" aria-hidden="true"></span><span>Auto</span></button>
+                      <button type="button" class="menu-item" role="menuitemradio" data-effort="off"><span class="menu-check" aria-hidden="true"></span><span>Off</span></button>
+                      <button type="button" class="menu-item" role="menuitemradio" data-effort="low"><span class="menu-check" aria-hidden="true"></span><span>Low</span></button>
+                      <button type="button" class="menu-item" role="menuitemradio" data-effort="high"><span class="menu-check" aria-hidden="true"></span><span>High</span></button>
+                      <button type="button" class="menu-item" role="menuitemradio" data-effort="max"><span class="menu-check" aria-hidden="true"></span><span>Max</span></button>
+                    </div>
+                  </div>
+                  <button type="submit" class="main round" id="send" data-sign="send" aria-label="Send" title="Send"></button><button type="button" class="round" id="halt" data-sign="halt" aria-label="Stop writing" title="Stop writing" hidden></button>
+                </div>
+                <input type="file" id="pick" multiple hidden>
+                <button type="button" id="attach" hidden aria-hidden="true" tabindex="-1"></button>
+                <select id="effort" hidden aria-hidden="true" tabindex="-1"><option value="">automatic</option><option value="off">off</option><option value="low">little</option><option value="high">much</option><option value="max">most</option></select>
+                <button type="button" id="web" aria-pressed="false" hidden aria-hidden="true" tabindex="-1">Web</button>
+                <details id="chat-tune" hidden><summary aria-controls="tune-body">Tune</summary></details>
+              </div>
+              <div class="tune-body" id="tune-body" role="group" aria-label="Chat tuning"><div class="profiles"><label for="profile">Profile <select id="profile"></select></label><label for="profile-name">Name <input id="profile-name" type="text" maxlength="40" autocomplete="off" placeholder="New profile"></label><button type="button" id="profile-save" class="small">Save as profile</button><button type="button" id="profile-delete" class="small" hidden>Delete</button></div><label for="temperature">Temperature <select id="temperature"><option value="">automatic</option><option value="0">0 (exact)</option><option value="0.3">0.3</option><option value="0.7">0.7</option><option value="1">1.0</option></select></label><label for="top-p">Top-p <select id="top-p"><option value="">automatic</option><option value="0.8">0.8</option><option value="0.9">0.9</option><option value="0.95">0.95</option><option value="1">1.0 (all words)</option></select></label><label for="system-prompt">System prompt <textarea id="system-prompt" rows="2" placeholder="Optional instructions for this chat"></textarea></label></div>
+            </div>
+          </form>
+        </div>
+        <p id="drop" aria-hidden="true">Drop the files here</p>
+      </section>
+
+      <section id="models" class="page" hidden>
+        <div class="page-head page-head-row">
+          <div><h1>Models</h1><p class="dim">The models on this PC.</p></div>
+          <a class="button" href="#get">Get models</a>
+        </div>
+        <div id="models-nav-bar">
+          <div id="models-toolbar" class="models-context-bar">
+            <div class="hub-seg" role="tablist" aria-label="Filter local models">
+              <button type="button" id="models-filter-all" class="hub-seg-btn active" role="tab" aria-selected="true">All</button>
+              <button type="button" id="models-filter-ready" class="hub-seg-btn" role="tab" aria-selected="false">Ready</button>
+            </div>
+            <input id="models-search" type="search" autocomplete="off" spellcheck="false" placeholder="Filter local models…" aria-label="Filter local models">
+            <button type="button" id="rescan" class="small">Scan</button>
+          </div>
+        </div>
+        <p id="parted" role="status" hidden></p>
+        <div class="panel models-card" id="here-panel">
+          <div id="list"></div>
+        </div>
+        <div class="panel folders-card">
+          <div class="folders-head">
+            <div><h2>Folders</h2><p class="dim">Directories scanned for .gguf files.</p></div>
+            <span id="scan-text" class="dim" role="status"></span>
+          </div>
+          <ul id="folders"></ul>
+          <form id="folder" class="folder-form"><input id="path" type="text" autocomplete="off" spellcheck="false" placeholder="/path/to/models" aria-label="Add a folder"><button type="submit">Add folder</button></form>
+        </div>
+      </section>
+
+      <section id="get" class="page" hidden>
+        <div class="page-head page-head-row">
+          <div><h1>Get models</h1><p class="dim">Search, choose a version and press Download. Everything it needs comes with it.</p></div>
+          <div id="this-pc" class="hub-hw" aria-label="Room on this PC"></div>
+        </div>
+        <p id="no-curl" class="off" hidden>Downloads need curl, which was not found on this PC.</p>
+        <div class="panel" id="jobs-panel" hidden><h2>Downloads</h2><div class="jobs"></div></div>
+        <div class="panel"><h2>Search Hugging Face</h2>
+          <form id="search" class="hub-search-form">
+            <input id="words" type="search" autocomplete="off" spellcheck="false" placeholder="Words such as coder or uncensored, or nothing for all" aria-label="Words in the name, or the address of a project">
+            <select id="family" aria-label="Model family"><option value="">All families</option><option value="qwen4">Qwen4 35B-A3B</option><option value="nemochonk">NemoChonk Nano 95B</option><option value="muse">Muse Glimmer 1.5 30B</option><option value="gemma-26b">Gemma 4 26B-A4B</option><option value="gemma-31b">Gemma 4 31B</option><option value="flash-next">Qwen3.8-Flash-Next</option><option value="deepseek">DeepSeek V4.1 Flash</option></select>
+            <select id="order" aria-label="Order"><option value="downloads">Most downloaded</option><option value="likes">Most liked</option><option value="lastModified">Last changed</option><option value="createdAt">Newest</option></select>
+            <button type="submit" class="main">Search</button>
+          </form>
+          <details id="tested"><summary>Tested models <span class="dim" id="tested-text"></span></summary><div id="offers"></div></details>
+          <div id="sieve" hidden><div id="sieve-bits" role="group" aria-label="Bits for each number"></div><button type="button" id="sieve-fit" class="pill" aria-pressed="false">Fits this PC</button><button type="button" id="sieve-off" class="small" hidden>Reset</button><span id="sieve-text" class="dim" role="status"></span></div>
+          <div id="found"></div>
+        </div>
+      </section>
+
+      <section id="settings" class="page" hidden>
+        <div class="page-head page-head-row">
+          <div><h1>Settings</h1><p class="dim">Per-model runtime options. Unchanged fields stay automatic.</p></div>
+          <div class="page-head-actions"><label class="picker-label"><span class="sr-only">Model</span><select id="which"></select></label></div>
+        </div>
+        <div class="panel">
+          <p id="set-text" class="dim"></p>
+          <div id="options"></div>
+          <p class="buttons sticky" id="save-row"><button type="button" id="save" class="main">Save</button><button type="button" id="reset" class="ghost">Reset to automatic</button><span id="saved" class="dim" role="status"></span></p>
+        </div>
+      </section>
+
+      <section id="setup" class="page" hidden>
+        <div class="page-head"><h1>Setup</h1><p class="dim">Get started, connect other programs, and check your PC.</p></div>
+        <div class="panel steps-panel"><ol id="steps"></ol></div>
+        <div class="panel" id="link"><h2>opencode</h2>
+          <div id="link-top"><div><p class="state"><strong id="link-state" role="status"></strong></p><p id="link-text" class="dim"></p></div><button type="button" id="link-switch" class="main" hidden></button></div>
+          <p id="link-trouble" class="bad" role="alert" hidden></p>
+          <div id="link-models"></div>
+          <p id="link-note" class="dim" hidden></p>
+          <details id="link-more" hidden><summary>Manual config</summary><p class="row"><button type="button" class="small" id="link-copy">Copy</button><span id="link-file" class="dim"></span></p><pre id="link-json"></pre></details>
+        </div>
+        <div class="panel" id="connect"><h2>For other programs</h2>
+          <div id="lan-panel">
+            <div class="lan-head"><span>LAN access</span><span id="lan-state" class="lan-state">Off</span></div>
+            <div class="lan-body">
+              <p class="lan-label">API address</p>
+              <ul id="lan-address-list"></ul>
+              <div class="row lan-actions"><button type="button" id="lan-toggle" class="main small">Enable LAN access</button><span id="lan-note" class="dim" role="status"></span></div>
+              <p class="dim lan-warn">With LAN access, every device in your network can use the model without a password or encryption. Your firewall may ask once whether to allow it.</p>
+            </div>
+          </div>
+          <p class="connect-foot dim">OpenAI-compatible API. No API key needed.</p>
+        </div>
+        <div class="panel checks-panel">
+          <div class="panel-head-row"><h2>System check</h2><div class="row"><span class="dim" id="check-text" role="status">Read-only diagnostics.</span><button type="button" class="small" id="recheck">Check again</button></div></div>
+          <ul id="checks"></ul>
+        </div>
+      </section>
+    </main>
   </div>
-  <div class="panel"><h2>Your PC</h2>
-    <p class="row"><button type="button" id="recheck">Check again</button><span class="dim" id="check-text" role="status">This only looks and changes nothing.</span></p>
-    <ul id="checks"></ul>
-  </div>
-</section>
-</main>
-<footer class="dim"><span id="version"></span></footer>
+</div>
+<dialog id="delete-dialog" aria-labelledby="delete-title"><form method="dialog" class="dialog-body"><h2 id="delete-title">Delete model?</h2><ul id="delete-files" class="dialog-files"></ul><p id="delete-stays" class="dim" hidden></p><p id="delete-warn" class="off"></p><p class="buttons dialog-actions"><button type="submit" value="cancel" id="delete-cancel">Keep it</button><button type="button" class="danger" id="delete-confirm">Delete</button></p></form></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>This page needs JavaScript.</noscript>
 </body>
 </html>

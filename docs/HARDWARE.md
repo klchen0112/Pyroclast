@@ -11,11 +11,13 @@ Pyroclast was built on one PC with Windows and has been tested on [two with Linu
 | | Graphics card | Memory | Chip |
 | --- | --- | --- | --- |
 | ✅ | **RX 7900 XTX** | 24 GB | RDNA 3, `gfx1100` |
-| ✅ | **RX 7900 XT**, with 4-bit Qwen4 | 20 GB | RDNA 3, `gfx1100` |
-| ✅ | **RX 7800 XT**, with NemoChonk | 16 GB | RDNA 3, `gfx1101` |
+| ✅ | **RX 7900 XT**, with 3-bit and 4-bit Qwen4 and Muse Glimmer INT4 | 20 GB | RDNA 3, `gfx1100` |
+| ✅ | **RX 7800 XT**, with NemoChonk and 3-bit Muse Glimmer | 16 GB | RDNA 3, `gfx1101` |
 | ✅ | **RX 9070 XT**, on Linux with NemoChonk and 3-bit Muse Glimmer | 16 GB | RDNA 4, `gfx1201` |
 | ✅ | **RX 9060 XT**, with 3-bit Qwen4 and 3-bit Muse Glimmer | 16 GB | RDNA 4, `gfx1200` |
-| ✅ | **RX 6800 XT**, with NemoChonk, 4-bit Qwen4 and 3-bit Muse Glimmer | 16 GB | RDNA 2, `gfx1030` |
+| ✅ | **RX 6950 XT**, on Linux with NemoChonk | 16 GB | RDNA 2, `gfx1030` |
+| ✅ | **RX 6800 XT**, with NemoChonk, 4-bit Qwen4, 3-bit Muse Glimmer and 3-bit Qwen3.8-Flash-Next | 16 GB | RDNA 2, `gfx1030` |
+| ✅ | **RX 6800M**, in a laptop with Linux, with 2-bit NemoChonk | 12 GB | RDNA 2, `gfx1031` |
 | 🟡 | RX 7900 GRE | 16 GB | RDNA 3, `gfx1100` |
 | 🟡 | Radeon PRO W7900, W7800 | 48, 32 GB | RDNA 3, `gfx1100` |
 | 🟡 | RX 7700 XT, RX 7700, Radeon PRO W7700 | 12, 16, 16 GB | RDNA 3, `gfx1101` |
@@ -24,22 +26,27 @@ Pyroclast was built on one PC with Windows and has been tested on [two with Linu
 | 🧪 | Radeon AI PRO R9700, R9600 | 32 GB | RDNA 4, `gfx1201` |
 | 🧪 | RX 9060, RX 9050 | 8 GB ⚠️ | RDNA 4, `gfx1200` |
 | 🧪 | Graphics inside Ryzen processors, such as Radeon 780M, 890M, 8060S | shared with the PC | RDNA 3 and 3.5, `gfx1103`, `gfx1150` to `gfx1153` |
-| 🧪 | RX 6950 XT, RX 6900 XT, RX 6800, Radeon PRO W6800 | 16, 16, 16, 32 GB | RDNA 2, `gfx1030` |
+| 🧪 | RX 6900 XT, RX 6800, Radeon PRO W6800 | 16, 16, 32 GB | RDNA 2, `gfx1030` |
 | 🧪 | RX 6750 XT, RX 6700 XT, RX 6700 | 12, 12, 10 GB | RDNA 2, `gfx1031` |
 | 🧪 | RX 6650 XT, RX 6600 XT, RX 6600 | 8 GB ⚠️ | RDNA 2, `gfx1032` |
 | ❌ | RX 9050 with 4 GB, RX 6500 XT, RX 6400, RX 5000 and older, RDNA 2 inside processors, NVIDIA, Intel | | |
 
 - ✅ **Tested.** Unless it says otherwise, the speeds on this page were measured on the RX 7900 XTX. On the RX 6800 XT its owner ran `probe`, `check` and
-  `bench`, not the server or pictures; the same goes for the [RX 7800 XT](https://github.com/AlienTekOrigin/Pyroclast/issues/49) and the [RX 9060 XT](https://github.com/AlienTekOrigin/Pyroclast/issues/44). The RX 7900 XT was used with the server and OpenCode; no `check` or pictures were reported.
+  `bench`, not the server or pictures; the same goes for the [RX 7800 XT](https://github.com/AlienTekOrigin/Pyroclast/issues/49) and the [RX 9060 XT](https://github.com/AlienTekOrigin/Pyroclast/issues/44); on the [RX 6950 XT](https://github.com/AlienTekOrigin/Pyroclast/issues/120) and the [RX 6800M](https://github.com/AlienTekOrigin/Pyroclast/issues/122) `check` and `bench` ran. The RX 7900 XT was used with the server and OpenCode; no `check` or pictures were reported.
   On an RX 9070 XT with Linux, [one owner](https://github.com/AlienTekOrigin/Pyroclast/issues/77) ran NemoChonk with the whole server test, pictures and chats of up to 605,000 tokens, and [another](https://github.com/AlienTekOrigin/Pyroclast/issues/81) `check` and `bench` with Muse Glimmer.
-  On Windows an RX 9070 XT [once needed `PYROCLAST_LOCK=0`](https://github.com/AlienTekOrigin/Pyroclast/issues/48).
+  On Windows an RX 9070 XT [once needed `PYROCLAST_LOCK=0`](https://github.com/AlienTekOrigin/Pyroclast/issues/48); since 0.6.25 Pyroclast locks less RAM by itself after such a failed start, which has not been tried on that PC yet.
 - 🟡 **Should work, but nobody has reported trying it on such a card yet.** With NemoChonk, the GPU code for these chips gives bit-identical results on an RX 7900 XTX.
 - 🧪 **Experimental.** RDNA 4 has its own code for its matrix units, tested by imitating them on an RX 7900 XTX and by the owners of an RX 9060 XT and two RX 9070 XT.
   For the graphics inside processors, the RDNA 3 code (`gfx1103`) gave the right results on that card too; the RDNA 3.5 code has only been compiled.
 - 🧪 **RDNA 2 (RX 6000) has no matrix units.** Ordinary instructions do their work, so it reads prompts more slowly. That code
-  [passed all checks on an RX 7900 XTX](bench-results/2026-12-21-rdna2/README.md), and `probe` and `check` on [an RX 6800 XT](bench-results/2026-12-22-rx-6800-xt/README.md) with Windows 10. AMD's [list for Windows](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html)
+  [passed all checks on an RX 7900 XTX](bench-results/2026-12-21-rdna2/README.md), and `probe` and `check` on [an RX 6800 XT](bench-results/2026-12-22-rx-6800-xt/README.md) with Windows 10, [an RX 6950 XT](https://github.com/AlienTekOrigin/Pyroclast/issues/120) and [an RX 6800M](https://github.com/AlienTekOrigin/Pyroclast/issues/122), the last two with Linux. AMD's [list for Windows](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html)
   shows these cards as not supported by ROCm.
+  On Linux, prompts [hung on one PC](https://github.com/AlienTekOrigin/Pyroclast/issues/32) with such a card. With a single hardware queue they did not, so Pyroclast uses one there
+  and says so at the start. The cause is probably the card's copy engine: on an RX 6800 XT with four queues, 3 of 9 starts hung, and none of 10 with `HSA_ENABLE_SDMA=0`.
+  One queue is the better choice, because it is also faster. The environment variable `GPU_MAX_HW_QUEUES` changes it: 4 is what ROCm uses by itself.
 - ⚠️ **8 GB is very tight.** It starts only if other programs use hardly any graphics memory, and may need `--reserve 2`.
+
+**How fast is it on these cards?** [Speeds measured by their owners](benchmarks/community.md)
 
 Pyroclast finds the card by itself, and **Setup** on [the page](USAGE.md#page-in-the-browser) says what it makes of your PC. **Have one that is not tested?** Please run `pyroclast.exe probe` and open an issue with what it prints.
 It needs no model.
@@ -162,7 +169,10 @@ RX 7900 XTX limited with `--card`, with 8 threads and AVX2. Of the 25 GiB that a
 ### Qwen3.8-Flash-Next and DeepSeek V4.1 Flash
 
 Both were made for and tested on one PC only: RX 7900 XTX, Ryzen 9 9950X3D, 96 GB of RAM and a WD_BLACK SN850X. Qwen3.8-Flash-Next keeps 73 GiB of experts in RAM. DeepSeek fills what RAM there is and
-reads the rarest third of its experts from the SSD, so a slower drive or less RAM makes it slower. Neither has been tried with 64 GB.
+reads the rarest third of its experts from the SSD, so a slower drive or less RAM makes it slower.
+
+**Qwen3.8-Flash-Next with 64 GB of RAM**, imitated on that PC with `--ram 50`: with 0.6.4 the 4-bit file UD-IQ4_XS writes about 98 tokens per second and reads a prompt of 16,000 tokens with 2,900; the smaller GSQ-RCO IQ3_S
+writes about 102 and reads 3,200. The first answer after a start is slower. [The runs](bench-results/v0.6.4/README.md#experts-on-the-ssd). A real PC with 64 GB has not been measured; its drive and its processor count as well.
 
 ### NemoChonk and 8-bit Qwen4 with 32 GB of RAM
 
@@ -205,12 +215,14 @@ are as good as with enough RAM. The same imitated PCs as above, with AVX-512:
 - 🟡 **Should work, but nobody has reported trying one yet.** Windows 11 itself officially asks for a Ryzen 2000, an 8th-generation Core or newer.
 
 Pyroclast finds out by itself what the processor can do and how many cores it has. The answers are the same either way: AVX2 and AVX-512 give
-identical results, to the last bit.
+identical results, to the last bit. Two exceptions: with DeepSeek and with NemoChonk files in i-quants (IQ2, IQ3) AVX-512 adds in another
+order. The last bits differ then, and it is as exact.
 
 **How much does the processor matter?** Less than one might think, because it mostly waits for RAM. [Measured](bench-results/2026-12-21-avx2/README.md)
 on the Ryzen 9 9950X3D:
 
-- **AVX2 instead of AVX-512:** no difference beyond the usual variation.
+- **AVX2 instead of AVX-512:** no difference beyond the usual variation. That was before NemoChonk files in i-quants had code for AVX-512: with it the
+  IQ3_S file writes [about 15% faster](bench-results/2026-12-30-nemochonk-iq-avx512/README.md) on a Ryzen 7 7800X3D.
 - **8 cores instead of 16, with AVX2:** NemoChonk reads 8% slower and writes as fast. Qwen4 reads as fast.
 
 **Pyroclast times the processor at the start** and gives a slower one less of a prompt to do, the graphics card more
@@ -219,7 +231,7 @@ on the Ryzen 9 9950X3D:
 An older processor also has slower cores and often slower RAM, so it loses more than that. With the same graphics card, model and settings, tanc's
 Ryzen 9 5950X on Linux wrote [about a quarter slower](bench-results/2026-12-21-avx2/README.md#a-processor-without-avx-512), at 110 to 127 tok/s, and read 7% slower at 16K tokens and 21% slower at 4K.
 
-**Intel processors with fast and slow cores:** Pyroclast uses up to 16 cores, the fast ones first. If it seems slow, try `--threads` with the number of fast cores.
+**Intel processors with fast and slow cores:** Pyroclast uses up to 16 cores by itself, the fast ones first. If it seems slow, try `--threads` with the number of fast cores.
 
 ## DeepSeek on an RX 9000 card: testers wanted
 

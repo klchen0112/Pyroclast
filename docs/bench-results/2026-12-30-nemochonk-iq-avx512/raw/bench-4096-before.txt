@@ -1,0 +1,25 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX-512 | other programs hold 1.2 GiB of VRAM, reserving 4.00
+  page-locked 0.8 GiB of RAM in 0.1 s
+  weights loaded after 3.0 s (2.85 GiB in VRAM)
+  page-locked 36.6 GiB of RAM in 3.2 s
+  ready after 15.7 s: 6240 of 14336 experts in VRAM, context up to 1048576, prompts in chunks of 16384, 101 us per expert over PCIe
+round 1: read 4096 tokens in 1.090 s = 3758 tok/s  (waiting 0.30, planning 0.01, CPU 0.72, end 0.04 s)
+         wrote 500 tokens: 198.0 tok/s, 85.5% of experts in VRAM, 40.6 cold per token, CPU 2.70 ms per token, 944 swaps, 3.28 tokens per pass (348 of 428 guesses right)
+round 2: read 4096 tokens in 0.984 s = 4164 tok/s  (waiting 0.49, planning 0.01, CPU 0.42, end 0.05 s)
+         wrote 500 tokens: 166.8 tok/s, 93.7% of experts in VRAM, 17.5 cold per token, CPU 1.37 ms per token, 1271 swaps, 1.86 tokens per pass (231 of 436 guesses right)
+round 3: read 4096 tokens in 0.985 s = 4157 tok/s  (waiting 0.49, planning 0.01, CPU 0.42, end 0.05 s)
+         wrote 500 tokens: 199.8 tok/s, 93.7% of experts in VRAM, 17.7 cold per token, CPU 1.32 ms per token, 1098 swaps, 2.59 tokens per pass (307 of 473 guesses right)
+round 4: read 4096 tokens in 0.981 s = 4177 tok/s  (waiting 0.52, planning 0.01, CPU 0.39, end 0.05 s)
+         wrote 500 tokens: 247.6 tok/s, 93.4% of experts in VRAM, 18.4 cold per token, CPU 1.34 ms per token, 736 swaps, 4.46 tokens per pass (388 of 518 guesses right)
+round 5: read 4096 tokens in 0.995 s = 4116 tok/s  (waiting 0.47, planning 0.01, CPU 0.45, end 0.04 s)
+         wrote 500 tokens: 212.8 tok/s, 93.9% of experts in VRAM, 17.0 cold per token, CPU 1.22 ms per token, 829 swaps, 3.39 tokens per pass (353 of 563 guesses right)
+round 6: read 4096 tokens in 0.983 s = 4168 tok/s  (waiting 0.54, planning 0.01, CPU 0.36, end 0.05 s)
+         wrote 500 tokens: 272.4 tok/s, 92.7% of experts in VRAM, 20.3 cold per token, CPU 1.42 ms per token, 699 swaps, 4.75 tokens per pass (395 of 474 guesses right)
+round 7: read 4096 tokens in 0.973 s = 4210 tok/s  (waiting 0.55, planning 0.01, CPU 0.34, end 0.05 s)
+         wrote 500 tokens: 215.1 tok/s, 93.0% of experts in VRAM, 19.6 cold per token, CPU 1.45 ms per token, 935 swaps, 3.04 tokens per pass (336 of 468 guesses right)
+round 8: read 4096 tokens in 0.988 s = 4146 tok/s  (waiting 0.51, planning 0.01, CPU 0.41, end 0.05 s)
+         wrote 500 tokens: 206.9 tok/s, 94.8% of experts in VRAM, 14.4 cold per token, CPU 1.11 ms per token, 930 swaps, 2.64 tokens per pass (311 of 464 guesses right)
+round 9: read 4096 tokens in 0.981 s = 4174 tok/s  (waiting 0.54, planning 0.01, CPU 0.36, end 0.05 s)
+         wrote 500 tokens: 222.5 tok/s, 89.7% of experts in VRAM, 28.8 cold per token, CPU 1.99 ms per token, 841 swaps, 3.72 tokens per pass (366 of 473 guesses right)
+round 10: read 4096 tokens in 0.973 s = 4210 tok/s  (waiting 0.58, planning 0.01, CPU 0.31, end 0.05 s)
+         wrote 500 tokens: 198.3 tok/s, 94.4% of experts in VRAM, 15.8 cold per token, CPU 1.21 ms per token, 966 swaps, 2.67 tokens per pass (313 of 503 guesses right)

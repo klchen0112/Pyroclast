@@ -1,0 +1,3 @@
+3 alternating pairs, base then opt, on Pyroclast 0.7.1 (26b56d0)
+d_gemv_3072_t1: base [791, 790, 791] mean 790.7; opt [840, 842, 838] mean 840.0 GB/s (+6.24%)
+d_gemv_3072_t4: base [766, 765, 766] mean 765.7; opt [809, 815, 811] mean 811.7 GB/s (+6.01%)

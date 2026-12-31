@@ -1,0 +1,4 @@
+  req0: pt=46 ct=256 dt=4.91s (52.2 tok/s) | 'PCIe 4.0 x16 provides **31.5 GB/s theoretical bandwidth in e'
+  req1: pt=47 ct=256 dt=4.76s (53.8 tok/s) | '| Aspect | AVX2 on AMD Zen 4 | AVX-512 on AMD Zen 4 | |---|-'
+  req2: pt=38 ct=256 dt=4.81s (53.3 tok/s) | '## 1. Where these operations fit in a transformer  A typical'
+  AGGREGATE: 768 completion toks in 4.91s = 156.5 tok/s

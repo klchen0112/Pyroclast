@@ -1,0 +1,57 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 0.8 GiB of VRAM, reserving 3.50
+  RAM is short: the word table for the layers (26.8 GiB) stays on the drive: 641 thousand reads per second
+  page-locked 0.5 GiB of RAM in 0.1 s
+  weights loaded after 2.4 s (3.78 GiB in VRAM)
+  page-locked 31.4 GiB of RAM in 4.0 s
+  the 11541 rarest of 25088 experts stay on the SSD
+  RAM is short: 2510 experts stay in VRAM only, 11037 others take 31.4 GiB of RAM
+  1.03 ms to fetch one of them
+  timed: 99.26 us per expert with 1 token, 761.16 with 32
+  --kv int8: keys and values of the context in 8 bits, which is not exact: answers can differ from those with f16
+  ready after 19.7 s: 5659 of 24576 experts in VRAM, context up to 262144, prompts in chunks of 16384, 111 us per expert over PCIe
+  reading prompts: this processor takes 2.1 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 5.0 times to calculate, and gets less to do
+chunk of 16384 tokens: GPU 7362.0 ms from first to last stamp, host 7388.3 ms
+  waiting for experts from RAM or the SSD        2078.9 ms  28.2 %
+  streamed experts                               1174.3 ms  16.0 %
+  attention, look up                              898.8 ms  12.2 %
+  linear attention, projection                    752.6 ms  10.2 %
+  mix                                             451.2 ms   6.1 %
+  linear attention, output                        415.5 ms   5.6 %
+  enter after experts                             292.1 ms   4.0 %
+  attention, projection                           198.2 ms   2.7 %
+  enter                                           177.9 ms   2.4 %
+  waiting for the CPU's experts                   157.7 ms   2.1 %
+  experts in VRAM                                 153.7 ms   2.1 %
+  linear attention, recurrence                    151.7 ms   2.1 %
+  attention, output                               145.3 ms   2.0 %
+  shared expert                                   102.8 ms   1.4 %
+  router, route                                    96.7 ms   1.3 %
+  attention, search                                48.2 ms   0.7 %
+  linear attention, convolution                    26.7 ms   0.4 %
+  attention, prepare                               18.3 ms   0.2 %
+  linear attention, norm                           17.7 ms   0.2 %
+  lists to the GPU                                  2.7 ms   0.0 %
+  experts fetched ahead                             1.0 ms   0.0 %
+chunk of 16384 tokens: GPU 6560.8 ms from first to last stamp, host 6564.7 ms
+  waiting for experts from RAM or the SSD        1268.8 ms  19.3 %
+  streamed experts                                993.3 ms  15.1 %
+  attention, look up                              937.5 ms  14.3 %
+  linear attention, projection                    733.1 ms  11.2 %
+  mix                                             458.3 ms   7.0 %
+  linear attention, output                        417.6 ms   6.4 %
+  experts in VRAM                                 406.0 ms   6.2 %
+  enter after experts                             284.6 ms   4.3 %
+  attention, projection                           217.4 ms   3.3 %
+  enter                                           185.8 ms   2.8 %
+  linear attention, recurrence                    165.0 ms   2.5 %
+  attention, output                               147.1 ms   2.2 %
+  shared expert                                   103.6 ms   1.6 %
+  router, route                                    89.8 ms   1.4 %
+  attention, search                                72.1 ms   1.1 %
+  linear attention, convolution                    24.1 ms   0.4 %
+  waiting for the CPU's experts                    19.4 ms   0.3 %
+  linear attention, norm                           17.6 ms   0.3 %
+  attention, prepare                               16.2 ms   0.2 %
+  lists to the GPU                                  2.7 ms   0.0 %
+  experts fetched ahead                             1.0 ms   0.0 %
+round 1: read 32768 tokens in 13.984 s = 2343 tok/s  (waiting 7.65, planning 6.15, CPU 0.00, end 0.01 s)

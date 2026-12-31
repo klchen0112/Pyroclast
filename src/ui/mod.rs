@@ -12,11 +12,13 @@ mod jobs;
 mod keeper;
 mod models;
 mod pc;
+pub use pc::room;
 mod remove;
 mod sensors;
 mod settings;
 mod watch;
 mod web;
+pub use pc::lan_ips;
 
 use crate::json::{q, J};
 use crate::server::{gone, read_request, reason, Request};
@@ -228,7 +230,6 @@ const NOBODY_ELSE: &str = "Content-Security-Policy: default-src 'none'; script-s
 fn reply(s: &mut TcpStream, code: u16, kind: &str, body: &str, keep: bool) -> std::io::Result<()> {
     s.write_all(format!("HTTP/1.1 {code} {}\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\n{NOBODY_ELSE}Connection: {}\r\n\r\n{body}", reason(code), body.len(), if keep { "keep-alive" } else { "close" }).as_bytes())
 }
-
 /// The engine inherits the connections that are open when it starts (on Windows), so closing ours would not end them: the page would wait
 /// for the end of an answer for ever. Hence the shutdown.
 fn serve(s: TcpStream, ui: &Arc<Ui>) -> std::io::Result<()> {
@@ -252,6 +253,11 @@ fn requests(mut s: TcpStream, ui: &Arc<Ui>) -> std::io::Result<()> {
             "/get.js" => Some(("text/javascript", include_str!("page/get.js"))),
             "/chat.js" => Some(("text/javascript", include_str!("page/chat.js"))),
             "/icon.svg" => Some(("image/svg+xml", include_str!("page/icon.svg"))),
+            "/makers/deepseek.svg" => Some(("image/svg+xml", include_str!("../../docs/img/makers/deepseek.svg"))),
+            "/makers/gemma.svg" => Some(("image/svg+xml", include_str!("../../docs/img/makers/gemma.svg"))),
+            "/makers/meta.svg" => Some(("image/svg+xml", include_str!("../../docs/img/makers/meta.svg"))),
+            "/makers/mistral.svg" => Some(("image/svg+xml", include_str!("../../docs/img/makers/mistral.svg"))),
+            "/makers/qwen.svg" => Some(("image/svg+xml", include_str!("../../docs/img/makers/qwen.svg"))),
             _ => None,
         };
         match (rq.method.as_str(), file) {
@@ -296,6 +302,7 @@ fn answer(ui: &Arc<Ui>, method: &str, path: &str, body: &[u8]) -> Option<Result<
         ("GET", "/api/checks") => Ok(format!("[{}]", pc::checks(&ui.folders(), &ui.store()).iter().map(|c| c.json()).collect::<Vec<_>>().join(","))),
         ("GET", "/api/opencode") => Ok(connect::state(ui)),
         ("POST", "/api/opencode") => done(sent().and_then(|b| connect::switch(ui, b.get("on").is_some_and(J::is_true)))),
+        ("GET", "/api/network") => Ok(format!("{{\"ips\":[{}]}}", pc::lan_ips().iter().map(|ip| q(&ip.to_string())).collect::<Vec<_>>().join(","))),
         ("GET", "/api/log") => { let l = |n: &str| keeper::tail(&ui.root, n, 200).iter().map(|x| q(x)).collect::<Vec<_>>().join(","); Ok(format!("{{\"engine\":[{}],\"server\":[{}]}}", l("engine.log"), l("server.log"))) }
         ("POST", "/api/web/search") => sent().and_then(|b| web::search(&b)),
         ("POST", "/api/web/open") => sent().and_then(|b| web::open(&b)),
@@ -322,6 +329,20 @@ fn answer(ui: &Arc<Ui>, method: &str, path: &str, body: &[u8]) -> Option<Result<
             settings::save(&ui.root, f.key(), &new)?;
             if b.get("restart").is_some_and(J::is_true) && ui.runs(&f) { ui.start(&f, Some(old)) } else { Ok(()) }
         })),
+        ("POST", "/api/lan") => done(sent().and_then(|b| {
+            let f = ui.found(&b)?;
+            let on = b.get("on").is_some_and(J::is_true);
+            let s = J::parse(&watch::state(ui)).unwrap_or(J::Null);
+            // a running model is switched at once; what is saved counts for the next start. It is always asked, whatever this page
+            // last heard from it: a port must never stay open behind a page that says "Off".
+            match s.get("engine").and_then(J::str) {
+                Some("loading") => return Err("Wait for the model to finish loading.".into()),
+                Some("ready") if !s.get("own").is_some_and(J::is_true) => return Err("This model was started by another program.".into()),
+                Some("ready") => watch::set_lan(ui, on)?,
+                _ => {}
+            }
+            settings::set_lan(&ui.root, f.key(), on)
+        })),
         _ => return None,
     })
 }
@@ -346,7 +367,7 @@ fn relay(s: &mut TcpStream, body: &[u8], port: u16) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn ask(method: &str, host: &str, origin: Option<&str>) -> bool { allowed(&Request { method: method.into(), path: "/".into(), origin: origin.map(|o| o.into()), host: host.into(), keep: true, body: vec![] }, 8090).is_ok() }
+    fn ask(method: &str, host: &str, origin: Option<&str>) -> bool { allowed(&Request { method: method.into(), path: "/".into(), query: String::new(), origin: origin.map(|o| o.into()), host: host.into(), keep: true, body: vec![] }, 8090).is_ok() }
 
     #[test] fn only_the_own_page() {
         for h in ["127.0.0.1:8090", "localhost:8090", "LOCALHOST:8090"] { assert!(ask("GET", h, None), "{h}"); }

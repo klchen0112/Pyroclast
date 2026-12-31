@@ -1,0 +1,9 @@
+# Gives the container a network of its own instead of the PC's. Used together with compose.yaml, see "Network" in docs/DOCKER.md.
+# In .env:  COMPOSE_FILE=compose.yaml:compose.bridge.yaml  and  BIND=0.0.0.0
+services:
+  pyroclast:
+    # takes "network_mode: host" out of compose.yaml, which does not go together with ports
+    network_mode: !reset null
+    # Only this PC reaches the port. PUBLISH=0.0.0.0 opens it to the whole network, without a password.
+    ports:
+      - "${PUBLISH:-127.0.0.1}:${PORT:-8083}:${PORT:-8083}"

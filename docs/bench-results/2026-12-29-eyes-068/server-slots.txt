@@ -1,0 +1,11 @@
+ok      4 answers at the same time, none mixed up  | all of them wrote together for 6.6 s
+ok      one more than there are slots waits its turn  | 131 of 180 looks saw it in the queue
+ok      chats that outgrow the card give way to one another and go on  | [55945, 55945, 55930] tokens in a context of 180224; right: [True, True, True]; 310 of 2123 looks saw one aside in the middle of its answer
+ok      tool calls beside other answers  | asked for ['Oslo', 'Lima', 'Rome']; the count beside them is right: True
+ok      a short question does not wait for a long prompt  | done 8.0 s before the long one, 58496 tokens
+ok      pictures in several chats at once, each its own  | ['red', 'blue', 'green']
+ok      a client that leaves disturbs no other, whichever slot it had  | [True, True, True, True]
+ok      agents with the same instructions read them once  | newly read: [25, 25, 25, 13422]
+ok      8 long chats in turns, each knows its own document  | 8 of 8 went on without reading again
+ok      all slots free again
+ALL CHECKS PASSED

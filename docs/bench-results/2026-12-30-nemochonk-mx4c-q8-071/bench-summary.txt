@@ -1,0 +1,9 @@
+Fixed-text bench, order base-1, opt-1, opt-2, base-2. Each run: 2 rounds, 131072 prompt tokens, 256 generated tokens, ctx 524288, reserve 4, temp 0, seed 1.
+
+base-1: read_s=[32.528, 32.605] read_tok_s=[4030.0, 4020.0] write_tok_s=[179.3, 191.1] vram%=[88.0, 89.5]
+opt-1: read_s=[29.246, 29.225] read_tok_s=[4482.0, 4485.0] write_tok_s=[182.0, 195.1] vram%=[87.6, 90.2]
+opt-2: read_s=[29.188, 29.169] read_tok_s=[4491.0, 4493.0] write_tok_s=[180.4, 196.1] vram%=[87.9, 90.1]
+base-2: read_s=[32.525, 32.621] read_tok_s=[4030.0, 4018.0] write_tok_s=[182.1, 190.3] vram%=[87.7, 89.5]
+base mean: read 32.570 s = 4024.5 tok/s (range 32.525-32.621 s); write mean 185.7 tok/s (range 179.3-191.1)
+opt mean: read 29.207 s = 4487.8 tok/s (range 29.169-29.246 s); write mean 188.4 tok/s (range 180.4-196.1)
+read time change: -10.32%; read throughput change: +11.51%

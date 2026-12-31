@@ -6,7 +6,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "docs/bench-results"
-VERSIONS = sorted((d for d in RESULTS.iterdir() if re.fullmatch(r"v\d+\.\d+\.\d+", d.name)), key=lambda d: [int(x) for x in d.name[1:].split(".")])
+# oldest first, in the order of the changelog and not of the numbers: 0.6.3 came after 0.6.25
+ORDER = re.findall(r"^## (\d+\.\d+\.\d+)", (ROOT / "CHANGELOG.md").read_text(encoding="utf8"), re.M)[::-1]
+VERSIONS = sorted((d for d in RESULTS.iterdir() if d.name[1:] in ORDER), key=lambda d: ORDER.index(d.name[1:]))
 QWEN, QWEN3, MUSE, NEXT, MUSE3 = (RESULTS / d for d in ("2026-12-21-betterbench-qwen4-4bit-8bit", "2026-12-22-qwen4-3bit", "2026-12-22-betterbench-muse", "2026-12-24-flash-next-avalon", "2026-12-25-muse-3bit-avalon"))
 VALINOR = RESULTS / "2026-12-25-nemochonk-valinor"
 # name: as short as possible; image and page: docs/img/IMAGE-*.svg, docs/benchmarks/PAGE.md; writing, reading: the other engine's setups, name and saved
@@ -21,22 +23,25 @@ MODELS = {
                        writing=[("", QWEN / "avalon-8bit-writing.json")], reading=[("", QWEN / "avalon-8bit-reading.json")]),
     "qwen4-3bit": dict(name="Qwen4 3-bit", title="Qwen4 35B-A3B, 3-bit", quant="UD-Q3_K_XL", image="qwen4-3bit", page="qwen4", rival="Avalon", banner=None,
                        writing=[("", QWEN3 / "avalon-writing.json")], reading=[("", QWEN3 / "avalon-reading.json")], first=QWEN3 / "pyroclast"),
+    "flash-next": dict(name="Qwen3.8-Flash-Next", title="Qwen3.8-Flash-Next, 4-bit", quant="UD-Q4_K_XL", image="flash-next", page="flash-next", rival="Avalon", banner="Qwen3.8-Flash-Next",
+                       writing=[("not pinned", NEXT / "avalon-nopin-writing.json"), ("defaults", NEXT / "avalon-writing.json")], reading=[("not pinned", NEXT / "avalon-nopin-reading.json"), ("defaults", NEXT / "avalon-reading.json")]),
     "muse": dict(name="Muse Glimmer 4-bit", title="Muse Glimmer 1.5 30B, 4-bit", quant="Q4_K_M", image="muse", page="muse", rival="Avalon", banner="Muse Glimmer 1.5 30B",
                  writing=[("", MUSE / "avalon-writing.json")], reading=[("", MUSE / "avalon-reading.json")], first=MUSE / "pyroclast"),
     "muse-3bit": dict(name="Muse Glimmer 3-bit", title="Muse Glimmer 1.5 30B, 3-bit", quant="GSQ-RCO IQ3_XXS", image="muse-3bit", page="muse", rival="Avalon", banner=None,
-                      writing=[("", MUSE3 / "avalon-writing.json")], reading=[("", MUSE3 / "avalon-reading.json")]),
-    "flash-next": dict(name="Qwen3.8-Flash-Next", title="Qwen3.8-Flash-Next, 4-bit", quant="UD-Q4_K_XL", image="flash-next", page="flash-next", rival="Avalon", banner="Qwen3.8-Flash-Next",
-                       writing=[("not pinned", NEXT / "avalon-nopin-writing.json"), ("defaults", NEXT / "avalon-writing.json")], reading=[("not pinned", NEXT / "avalon-nopin-reading.json"), ("defaults", NEXT / "avalon-reading.json")]),
+                      writing=[("", MUSE3 / "avalon-writing.json")], reading=[("", MUSE3 / "avalon-reading.json")])
 }
 # models that were not compared with another engine: only in the tables of the versions page
-ALSO = {"qwen4-unbound": "Qwen4 35B-A3B Unbound", "muse-int4": "Muse Glimmer 30B, INT4"}
+ALSO = {"qwen4-unbound": "Qwen4 35B-A3B Unbound", "muse-int4": "Muse Glimmer 30B, INT4", "flash-next-iq4xs": "Qwen3.8-Flash-Next, UD-IQ4_XS"}
 # models without a comparison with another engine on this PC: a page of their own, and a row in the charts without a speedup
-SOLO = {"deepseek": dict(name="DeepSeek V4.1 Flash", title="DeepSeek V4.1 Flash, 2-bit", page="deepseek", banner="DeepSeek V4.1 Flash", why="Avalon cannot run it")}
+SOLO = {"gemma-26b-qat": dict(name="Gemma 4 26B", title="Gemma 4 26B-A4B, 4-bit", quant="QAT UD-Q4_K_XL", page="gemma", banner="Gemma 4 26B-A4B", why="not compared"),
+        "gemma-31b": dict(name="Gemma 4 31B", title="Gemma 4 31B, 4-bit", quant="Q4_K_S", page="gemma", banner="Gemma 4 31B", why="not compared"),
+        "deepseek": dict(name="DeepSeek V4.1 Flash", title="DeepSeek V4.1 Flash, 2-bit", quant="GSQ-RCO IQ2_XXS", page="deepseek", banner="DeepSeek V4.1 Flash", why="Avalon cannot run it")}
 NEW = max((v for v in VERSIONS if (v / "nemochonk-reading.json").exists()), key=VERSIONS.index)  # the newest that ran with the older models; one that only adds models has no such runs
 number = lambda d: d.name[1:]
 CODING = RESULTS / "2026-12-23-copies"  # MODEL-VERSION.json: six requests of a coding tool (coding.py), for versions that change how fast code is written
-AGAINST = {"0.5.5": "0.5.3", "0.5.12": "0.5.5"}  # the version the newest one is compared with, if not the measured one before it
+AGAINST = {"0.5.5": "0.5.3", "0.5.12": "0.5.5", "0.6.3": "0.6.25", "0.6.4": "0.6.3"}  # the version the newest one is compared with, if not the measured one before it
 STANDS_IN = {"0.5.3": "0.5.2"}  # versions without a BetterBench run, and the version as fast as them whose run is shown instead; chart and tables say so
+SEVERAL = {v: ", the middle one of three for NemoChonk" for v in ("0.6.3", "0.6.4")}  # what the chart says about runs that were repeated
 OUT = ROOT / "docs/img"
 FONT = "font-family=\"'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif\""
 TASKS = {"json": "JSON", "file_edit": "File edit", "math": "Math", "code": "Code", "summarization": "Summary", "prose": "Prose", "reasoning": "Reasoning", "chat": "Chat"}
@@ -58,9 +63,6 @@ def change(new, old):
 def top(rows, step):
     """Where the axis ends: at the first line beyond the longest bar."""
     return int(-(-max(max(r[1:]) for r in rows) * 1.005 // step) * step)
-
-
-ROW = 56  # of the chart with one row per model
 
 
 class Board:
@@ -122,19 +124,6 @@ class Board:
                 if r == 0 and named: s.text(beside(v), yb + 11.5, series[i], 12, True, halo=True)
         return bottom + 38 - y
 
-    def pairs(s, x, y, w, title, note, rows, top):
-        """One row per model: Pyroclast's bar, the other engine's bar, how many times as fast."""
-        s.text(x, y, title, 17, weight=600)
-        s.text(x, y + 20, note, 12.5, True)
-        scale, y0 = (w - 108) / top, y + 42
-        s.o.append(f'<path d="M{x + .5} {y0 - 4}V{y0 + len(rows) * ROW - 18}" stroke="{s.m["line"]}"/>')
-        for r, vals in enumerate(rows):
-            for i, v in enumerate(vals):
-                yb, l = y0 + r * ROW + (i * 17 if len(vals) > 1 else 8), v * scale
-                s.o.append(f'<path d="M{x:.1f} {yb}h{l - 4:.1f}a4 4 0 0 1 4 4v7a4 4 0 0 1 -4 4h-{l - 4:.1f}z" fill="{s.m["c"][i]}"/>')
-                s.text(x + l + 7, yb + 12, f"{v:,.0f}", 13, i > 0, 400 if i else 600)
-            if len(vals) > 1: s.text(x + w, y0 + r * ROW + 22, f"{vals[0] / vals[1]:.2f}x", 18, weight=600, end=True)
-
     def foot(s, x, y, right, split, note):
         s.text(x, y, note, 12.5, True)
         s.text(right if not split else x, y if not split else y + 19, "github.com/AlienTekOrigin/Pyroclast", 12.5, True, end=not split)
@@ -169,27 +158,47 @@ def board(name, head, stats, write, read, foot, label):
         b.save(f"{name}-wide-{mode}", end + 56, label)
 
 
+def label(m):
+    """A model's name and the exact file: its format, and the version of the model if it is not the maker's own."""
+    d = (MODELS | SOLO)[m]
+    return d["title"].split(",")[0], {"muse": "Unbound ", "nemochonk": "Uncensored "}.get(m, "") + d["quant"]
+
+
+MAKERS = {"nemochonk": "mistral", "qwen4": "qwen", "muse": "meta", "flash-next": "qwen", "deepseek": "deepseek", "gemma": "gemma"}
+
+
+def icon(model, x, y, size):
+    """The logo of a model's maker (docs/img/makers), as a part of a bigger picture."""
+    name = next(n for m, n in MAKERS.items() if model.startswith(m))
+    t = (OUT / f"makers/{name}.svg").read_text(encoding="utf8")
+    box, inner = re.search(r'viewBox="([^"]+)"', t)[1], t[t.index(">", t.index("<svg")) + 1:t.rindex("</svg>")]
+    return f'<svg x="{x}" y="{y}" width="{size}" height="{size}" viewBox="{box}">{inner}</svg>'
+
+
 def overview(done):
-    """Every model in one row, against the fastest setup of the other engine."""
-    H = 156 + len(done) * ROW
-    label = "Pyroclast against another engine. " + " ".join(f"{MODELS[m]['title']} against {MODELS[m]['rival']}: writes {d['write'][0]:.0f} instead of {d['write'][1]:.0f} tokens per second, reads {d['read'][0]:,.0f} instead of {d['read'][1]:,.0f}." for m, d in done.items() if m in MODELS) + "".join(f" {SOLO[m]['title']}, not compared: writes {d['write'][0]:.0f} tokens per second, reads {d['read'][0]:,.0f}." for m, d in done.items() if m in SOLO)
+    """Every model in one row, with its maker's logo: how fast Pyroclast writes and reads."""
+    row, H = 46, 138 + len(done) * 46
+    told = "How fast Pyroclast is on an RX 7900 XTX. " + " ".join(f"{', '.join(label(m))}: writes {d['write'][0]:.0f} tokens per second, reads {d['read'][0]:,.0f}." for m, d in done.items())
     for mode in BOARD:
         b = Board(880, mode)
         b.box(0, 0, 880, H)
-        lx = 24
-        for i, which in enumerate(("Pyroclast", "The other engine, named under each model")):
-            b.o.append(f'<rect x="{lx}" y="22" width="12" height="12" rx="3" fill="{b.m["c"][i]}"/>')
-            b.text(lx + 18, 32.5, which, 13, True)
-            lx += 42 + len(which) * 6.6
-        for r, m in enumerate(done):
-            y = 118 + r * ROW
-            if r: b.o.append(f'<path d="M24 {y - 11.5}H856" stroke="{b.m["line"]}"/>')
-            b.text(24, y + 13, (MODELS | SOLO)[m]["name"], 15, weight=600)
-            b.text(24, y + 32, "against " + MODELS[m]["rival"] if m in MODELS else SOLO[m]["why"], 12.5, True)
-        for x, w, title, note, key in ((186, 316, "Writing", "tokens per second, average of 8 tasks", "write"), (540, 316, "Reading", "tokens per second, average of 2K to 32K prompts", "read")):
-            b.pairs(x, 76, w, title, note, [d[key] for d in done.values()], max(max(d[key]) for d in done.values()))
-        b.text(24, H - 18, "Same PC and same model file for both engines \u00b7 Radeon RX 7900 XTX \u00b7 measured with BetterBench \u00b7 longer is better", 12.5, True)
-        b.save(f"models-{mode}", H, label)
+        for r, (m, d) in enumerate(done.items()):
+            y = 90 + r * row
+            if r: b.o.append(f'<path d="M24 {y - .5}H856" stroke="{b.m["line"]}"/>')
+            b.o.append(icon(m, 24, y + 11, 24))
+            b.text(60, y + 20, label(m)[0], 15, weight=600)
+            b.text(60, y + 37, label(m)[1], 12.5, True)
+        for x, w, title, note, key in ((236, 290, "Writing", "tokens per second, average of 8 tasks", "write"), (560, 296, "Reading", "tokens per second, average of 2K to 32K prompts", "read")):
+            b.text(x, 40, title, 17, weight=600)
+            b.text(x, 60, note, 12.5, True)
+            b.o.append(f'<path d="M{x + .5} 84V{90 + len(done) * row - 4}" stroke="{b.m["line"]}"/>')
+            for r, d in enumerate(done.values()):
+                v, yb = d[key][0], 90 + r * row + 16
+                l = v * (w - 54) / max(d[key][0] for d in done.values())
+                b.o.append(f'<path d="M{x + 1:.1f} {yb}h{l - 4:.1f}a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-{l - 4:.1f}z" fill="{b.m["c"][0]}"/>')
+                b.text(x + l + 9, yb + 12, f"{v:,.0f}", 13.5, weight=600)
+        b.text(24, H - 18, "Radeon RX 7900 XTX \u00b7 one chat \u00b7 measured with BetterBench \u00b7 longer is better", 12.5, True)
+        b.save(f"models-{mode}", H, told)
 
 
 def coding(new):
@@ -239,10 +248,10 @@ def progress(new, cells):
         else:
             for i, m in enumerate(NAMES): b.stat(x + i % 3 * (cw + 14), 100 + i // 3 * 116, cw, 102, f"{NAMES[m]}: reading", change(gain(m), 1), "First token after {:.0f} ms, before {:.0f} ms".format(*first(m)), False)
         names = [f"Version {number(new)}", f"Version {told}" + (f" (run of {number(old)})" if lent else "")]
-        y = 218 + down + b.panel(x, 218 + down, w, "Reading", "Prompt tokens per second, by length of the prompt \u00b7 BetterBench, median of 8 prompts \u00b7 higher is better", names, read, top(read, 1000), 1000, 158, 84, versions=len(depths))
-        y += 16 + b.panel(x, y + 16, w, "Writing", "Tokens per second \u00b7 BetterBench, weighted average of 8 tasks, 5 passes each \u00b7 higher is better", names, write, top(write, 50), 50, 158, 84, versions=len(write))
+        y = 218 + down + b.panel(x, 218 + down, w, "Reading", "Prompt tokens per second, by length of the prompt \u00b7 BetterBench, median of 8 prompts \u00b7 higher is better", names, read, top(read, 1000), 1000, 178, 84, versions=len(depths))
+        y += 16 + b.panel(x, y + 16, w, "Writing", "Tokens per second \u00b7 BetterBench, weighted average of 8 tasks, 5 passes each \u00b7 higher is better", names, write, top(write, 50), 50, 178, 84, versions=len(write))
         if lent: b.text(x + 4, y + 26, f"BetterBench was not run with {told}. The run of {number(old)}, which is as fast, is shown for it.", 12.5, True)
-        b.foot(x + 4, y + (45 if lent else 26), 0, True, "One quick run per version. The texts written differ from run to run, so a few percent mean nothing.")
+        b.foot(x + 4, y + (45 if lent else 26), 0, True, f"One quick run per version{SEVERAL.get(number(new), '')}. The texts written differ from run to run, so a few percent mean nothing.")
         b.save(f"versions-{mode}", y + (81 if lent else 62), label)
     return label
 
@@ -294,7 +303,7 @@ def hero(models):
     mono = "font-family=\"ui-monospace,'Cascadia Mono',Consolas,'DejaVu Sans Mono',Menlo,monospace\""
     page = (ROOT / "src/ui/page/index.html").read_text(encoding="utf8")
     thin, full = (re.search(rf'<path class="{c}"[^>]* d="([^"]+)"', page)[1] for c in ("thin", "full"))
-    told = "; ".join(f"{name}: writes {w} and reads up to {r} tokens per second, first token after {t} ms" for name, w, r, t in models)
+    told = "; ".join(f"{name}, {label(key)[1]}: writes {w} and reads up to {r} tokens per second, first token after {t} ms" for key, name, w, r, t in models)
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" {FONT} role="img" aria-label="Pyroclast: large AI models on one Radeon graphics card. Measured on an RX 7900 XTX. {told}">',
          '<style>.light{transform:translateX(-160px);animation:pass 7s linear infinite}@keyframes pass{0%{transform:translateX(-160px)}22%,100%{transform:translateX(840px)}}@media (prefers-reduced-motion:reduce){.light{animation:none}}</style>',
          '<defs><linearGradient id="g" x1="0" x2="1" y1="0" y2=".5"><stop offset="0" stop-color="#fff0e0" stop-opacity="0"/><stop offset=".5" stop-color="#fff0e0"/><stop offset="1" stop-color="#fff0e0" stop-opacity="0"/></linearGradient>',
@@ -312,12 +321,12 @@ def hero(models):
           f'<rect x="36" y="{top - 9}" width="56" height="20" fill="#17110e"/><text x="43" y="{top + 5}" font-size="15" font-weight="600" fill="#ffb87a" {mono}>Speed</text>',
           f'<rect x="{W - 279}" y="{top - 9}" width="243" height="20" fill="#17110e"/><text x="{W - 43}" y="{top + 5}" font-size="13" fill="#a89488" text-anchor="end" {mono}>RX 7900 XTX \u00b7 Ryzen 9 9950X3D</text>']
     for x, head in ((500, "writes, tokens/s"), (690, "reads up to, tokens/s"), (838, "first token")): o.append(f'<text x="{x}" y="{top + 31}" font-size="13" fill="#a89488" text-anchor="end" {mono}>{head}</text>')
-    for r, (name, w, read, t) in enumerate(models):
+    for r, (key, name, w, read, t) in enumerate(models):
         y = top + 42 + r * 42
-        o += [f'<path d="M42 {y + .5}H{W - 42}" stroke="#2e231d"/>', f'<text x="42" y="{y + 28}" font-size="19" fill="#fff4ec">{name}</text>',
+        o += [f'<path d="M42 {y + .5}H{W - 42}" stroke="#2e231d"/>', icon(key, 42, y + 9, 24), f'<text x="78" y="{y + 28}" font-size="19" fill="#fff4ec">{name}</text>', f'<text x="286" y="{y + 28}" font-size="13" fill="#a89488" {mono}>{label(key)[1]}</text>',
               f'<path fill="#ffa04d" d="{blocks(500, y + 11, w, 4.2, True)}"/>', f'<path fill="#d9581c" d="{blocks(690, y + 11, read, 4.2, True)}"/>',
               f'<text x="838" y="{y + 28}" font-size="18" fill="#fff4ec" text-anchor="end" {mono}>{t} ms</text>']
-    o.append(f'<path d="M42 {top + 42.5 + len(models) * 42}H{W - 42}" stroke="#2e231d"/><text x="42" y="{H - 34}" font-size="12.5" fill="#a89488">4-bit models, DeepSeek in 2 bits \u00b7 one chat, measured with BetterBench</text>')
+    o.append(f'<path d="M42 {top + 42.5 + len(models) * 42}H{W - 42}" stroke="#2e231d"/><text x="42" y="{H - 34}" font-size="12.5" fill="#a89488">One chat, measured with BetterBench</text>')
     (OUT / "hero.svg").write_text("\n".join(o + ["</svg>\n"]), encoding="utf8", newline="\n")
 
 
@@ -536,7 +545,7 @@ for key in SOLO:
 overview(done)
 small()
 quality()
-hero([(m["banner"], f"{done[k]['write'][0]:.0f}", f"{done[k]['peak']:,.0f}", f"{done[k]['first'][0]:.0f}") for k, m in (MODELS | SOLO).items() if m["banner"] and k in done])
+hero([(k, m["banner"], f"{done[k]['write'][0]:.0f}", f"{done[k]['peak']:,.0f}", f"{done[k]['first'][0]:.0f}") for k, m in (MODELS | SOLO).items() if m["banner"] and k in done])
 fill("docs/BENCHMARKS.md", "summary", "\n".join(["| Model | Against | Writes | Speedup | Reads up to | Speedup, 2K to 32K prompts | First token |", "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
      + [f"| [{m['title']}](benchmarks/{m['page']}.md) | {m['rival']} | {d['write'][0]:.0f} tok/s | {d['write'][0] / d['write'][1]:.2f}x | {d['peak']:,.0f} tok/s | {d['span']} | {d['first'][0]:.0f} ms, instead of {d['first'][1]:.0f} |" for (k, m), d in ((x, done[x[0]]) for x in MODELS.items())]
      + [f"| [{m['title']}](benchmarks/{m['page']}.md) | {m['why']} | {d['write'][0]:.0f} tok/s | | {d['peak']:,.0f} tok/s | | {d['first'][0]:.0f} ms |" for m, d in ((SOLO[k], done[k]) for k in SOLO if k in done)]))

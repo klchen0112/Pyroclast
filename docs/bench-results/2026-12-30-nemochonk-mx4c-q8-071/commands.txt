@@ -1,0 +1,28 @@
+BASE=/tmp/pyroclast-071-base sha=9939fc03af842724e2599527ba9596a9d08c2deb7213c5c86056e24c7407b407 (clean upstream v0.7.1, commit 26b56d0)
+OPT=/tmp/pyroclast-071-opt sha=d2e58779991e18f287d7ab36a9a41c4e1db0af78ea453e9911e8ce5a79b5ebeb (v0.7.1 + combined patch: 8-row MX4C staging split, MX4C WMMA unroll cap 2, non-temporal Q8 d_gemv_3072 weights for T <= 6)
+MODEL=/home/nicky/Desktop/LocalAI/models/NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE/NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE-00001-of-00002.gguf
+DRAFT=/home/nicky/Desktop/LocalAI/models/NemoChonk-MTP/mtp-NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf
+TEXT=docs/bench-results/2026-12-30-nemochonk-mx4c-q8-071/long-text.txt sha=f3a65652db4defa0a225751583ca1c7f39da6ab47fdddd953b75d00a2df7c053
+IDS=docs/bench-results/2026-12-30-nemochonk-mx4c-q8-071/ids4096.txt
+
+build base: PYROCLAST_ROCM=/tmp/rocm-compat PYROCLAST_CHIPS=gfx1100 cargo build --release --offline (clean origin/main 26b56d0 in worktree /home/nicky/Desktop/LocalAI/Pyroclast-nemochonk-071)
+build opt: same command after applying kernels/gemm.h, kernels/gemv.h and kernels/nemochonk.cpp changes
+resources: /usr/bin/llvm-readelf --notes /tmp/target-071/release/build/pyroclast/486c5d14bb56e9be/out/*-gfx1100.co; /usr/bin/llvm-objdump -d --mcpu=gfx1100 .../nemochonk-gfx1100.co
+any-test: 3 alternating pairs: for i in 0 1 2: $BASE any-test; $OPT any-test (logs any-test/base-{0,1,2}.log, any-test/opt-{0,1,2}.log)
+probe: 3 alternating pairs: for i in 0 1 2: $BASE probe; $OPT probe (logs probe/base-{0,1,2}.log, probe/opt-{0,1,2}.log)
+profile base: $BASE profile --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4
+profile opt: $OPT profile --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4
+bench base-1: $BASE bench --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4 --text $TEXT --pp 131072 --tg 256 --rounds 2 --temp 0 --seed 1
+bench opt-1: $OPT bench --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4 --text $TEXT --pp 131072 --tg 256 --rounds 2 --temp 0 --seed 1
+bench opt-2: $OPT bench --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4 --text $TEXT --pp 131072 --tg 256 --rounds 2 --temp 0 --seed 1
+bench base-2: $BASE bench --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4 --text $TEXT --pp 131072 --tg 256 --rounds 2 --temp 0 --seed 1
+logits base: $BASE logits --model $MODEL --draft off --swaps 0 --prefill-cpu-cost 1 --ctx 524288 --reserve 4 --ids $IDS --from 4032 --out /tmp/071_logits_base
+logits opt: $OPT logits --model $MODEL --draft off --swaps 0 --prefill-cpu-cost 1 --ctx 524288 --reserve 4 --ids $IDS --from 4032 --out /tmp/071_logits_opt
+check fixed text opt: $OPT check --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4 --text $TEXT --at 5000 --n 12 --park 0
+same opt: $OPT same --model $MODEL --draft $DRAFT --ctx 524288 --reserve 4 --at 900,5000 --n 200 --park 0
+tiles-test: $OPT tiles-test
+spill-test: $OPT spill-test
+iq-test: $OPT iq-test
+kv-test: $OPT kv-test
+unit tests: CARGO_TARGET_DIR=/tmp/target-071 PYROCLAST_ROCM=/tmp/rocm-compat PYROCLAST_CHIPS=gfx1100 cargo test --release --offline
+server test: $OPT serve --model $MODEL --ctx 131072 --reserve 3 --port 8083,8082 (background), then python3 tools/server_test.py (server stopped after)

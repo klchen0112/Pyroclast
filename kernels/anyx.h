@@ -43,7 +43,7 @@ template <int F> DEV void x_tiles(const u8* w, const f32* x, int r0, f32 (&acc)[
         any_add<F, 0, 4>(v, up, sc, sup, xv, xs, acc);
     }
 }
-template <class Store> DEV void x_rows(const u8* w, int f, const f32* x, int unit, Store store) {
+template <int GROUP = 0, class Store> DEV void x_rows(const u8* w, int f, const f32* x, int unit, Store store) {
     if (f == A_MX4) { gemv<MX4, 8, 3, 16, 1, true>(w, w + W_NIB, x, unit, I, store); return; }
     const int l = tid() & 31;
     f32 acc[4] = {0, 0, 0, 0};

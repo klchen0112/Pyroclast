@@ -1,11 +1,13 @@
 // What the programs around an engine see of it, whichever model it runs.
 use crate::grammar::Rules;
-use crate::picture::Picture;
+use crate::picture::{EyesMemory, Picture};
 use std::path::Path;
 use std::sync::{atomic::AtomicBool, Arc};
 
 /// Live prefill progress: (cached prefix, processed tokens).
-pub type ProgressCallback = Box<dyn FnMut(usize, usize) + Send>;
+/// Hears of a prompt that is being read: tokens known from before, tokens known by now, and whether those are really read (true) or
+/// estimated from the layers that are done (false).
+pub type ProgressCallback = Box<dyn FnMut(usize, usize, bool) + Send>;
 
 #[derive(Default, Clone, Copy)]
 pub struct Stats { pub lookups: u64, pub cold: u64, pub reads: u64, pub swaps: u64, pub cpu_us: u64, pub passes: u64, pub guesses: u64, pub right: u64, /// experts read from the SSD while writing, and how long the GPU waited for them
@@ -34,8 +36,10 @@ impl Kv {
 /// `ram`: bytes of RAM the engine may still take, if known.
 /// `ssd`: whether the rarest experts may stay on the SSD: only if there is no other way (None), rather than a short context, or never.
 /// `cpu_pace`: how much longer than on the PC of the estimates (`COST`) the processor takes to read an expert, and to calculate with it;
-/// None: the engine measures it.
-pub struct Options { pub ssd: Option<bool>, pub cpu_pace: Option<(f64, f64)>, pub prefill_cpu_cost: f64, pub prefill_cpu_cost_1k: Option<f64>, pub ram: Option<usize>, pub chunk: usize, pub reserve: f64, pub card: usize, pub threads: usize, pub ctx: usize, /// whether --ctx was given
+/// None: the engine measures it. `cpu_times`: what it measured, microseconds per expert with 1 token and with 32 tokens;
+/// None: use `COST` scaled by `cpu_pace` (fixed `--prefill-cpu-cost*` or no reference times).
+pub struct Options { pub ssd: Option<bool>, pub cpu_pace: Option<(f64, f64)>, pub cpu_times: Option<(f64, f64)>, pub prefill_cpu_cost: f64, pub prefill_cpu_cost_1k: Option<f64>, pub ram: Option<usize>, pub eyes_memory: EyesMemory, pub chunk: usize, /// whether --chunk was given
+    pub chunk_asked: bool, pub reserve: f64, pub card: usize, pub threads: usize, pub ctx: usize, /// whether --ctx was given
     pub ctx_asked: bool, pub swaps: usize, pub belt: Option<usize>, pub checkpoints: usize, pub park: usize, pub kv: Kv, pub guess: usize, pub copy: usize, pub bar: f32, pub adaptive: bool, pub memory: f32, pub profile: Option<std::path::PathBuf>, pub kv_spill: usize, pub kv_window: usize, /// chats at once
     pub slots: usize }
 
@@ -60,15 +64,30 @@ fn prefill_cost_limits() {
     assert_eq!(prefill_cost(1.0, Some(4.0), 512), 1.0);
 }
 
+/// A chat as the engines hand it out for a file (keep.rs). `marks`: where it can go on from: the position, whether others are likely to branch
+/// off there, and a number of the engine's own. `bytes`: how many follow.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Head { pub tokens: Vec<u32>, pub marks: Vec<(usize, bool, usize)>, pub bytes: usize }
+impl Head {
+    /// How many tokens of `ids` it can spare a reader.
+    pub fn keeps(&self, ids: &[u32]) -> usize {
+        let same = self.tokens.iter().zip(ids).take_while(|(a, b)| a == b).count().min(ids.len().saturating_sub(1));
+        if same == self.tokens.len() { same } else { self.marks.iter().map(|m| m.0).filter(|&p| p <= same).max().unwrap_or(0) }
+    }
+}
+/// First the head comes, then the bytes in as many pieces as the engine likes.
+pub enum Part<'a> { Head(&'a Head), Bytes(&'a [u8]) }
+
 /// One of several answers that are being written: its slot, its rules, who gets the tokens (false: stop), and whether it is over.
 pub struct Pen<'a> { pub slot: usize, pub rules: Option<&'a mut Rules>, pub f: &'a mut dyn FnMut(u32) -> bool, pub over: bool }
 /// How an answer was written. A pass for several chats counts for each of them, and so do the experts it looked up.
 #[derive(Default, Clone, Copy)]
-pub struct Told { pub passes: u64, pub guesses: u64, pub right: u64, pub lookups: u64, pub cold: u64 }
+pub struct Told { pub passes: u64, pub guesses: u64, pub right: u64, pub lookups: u64, pub cold: u64, /// why it had to be broken off
+    pub fault: Option<&'static str> }
 
 /// One model on one GPU, with one conversation at a time or, with --slots, several. src/engine.rs implements it once per model.
 pub trait Engine: Send {
-    fn prepare(&mut self, ids: &[u32]) -> (usize, usize);
+    fn prepare(&mut self, ids: &[u32]) -> Result<(usize, usize), String>;
     fn generate(&mut self, first: u32, max: usize, sp: &Sampling, rules: Option<&mut Rules>, f: &mut dyn FnMut(u32) -> bool);
     fn feed(&mut self, ids: &[u32], n: usize, logits: Option<&mut dyn FnMut(&[f32])>);
     fn prefill(&mut self, ids: &[u32]);
@@ -107,11 +126,25 @@ pub trait Engine: Send {
     fn verify_indexer(&mut self) -> Result<String, String>;
     /// With several chats: does a token get the same bits in a pass with other chats as alone? Empty: `chats-test` answers that.
     fn verify_chats(&mut self) -> Result<String, String> { Ok(String::new()) }
+    fn verify_faults(&mut self, _ids: &[u32]) -> Result<String, String> { Ok(String::new()) }
+    /// Why the answer of the last `generate` had to be broken off, if it was.
+    fn fault(&mut self) -> Option<&'static str> { None }
     fn verify_sampler(&mut self) -> Result<String, String>;
     fn verify_experts(&mut self) -> Result<String, String>;
     fn profile(&mut self);
     fn timeline(&mut self);
     fn share_test(&mut self) -> Result<String, String> { Err("this model keeps no experts in RAM".into()) }
+    // ---- chats for the SSD (keep.rs). No pass may be on its way.
+    /// What the bytes of a chat depend on besides the model's files.
+    fn shape(&self) -> String;
+    /// The tokens of all chats it has: those of the slots, then those set aside in RAM.
+    fn known(&self) -> Vec<&[u32]>;
+    /// How many tokens of `ids` it need not read.
+    fn knows(&self, ids: &[u32]) -> usize;
+    /// Hands out chat `i` of `known`, bit for bit. `out` says whether to go on; the result, whether it did to the end.
+    fn hand_out(&mut self, i: usize, out: &mut dyn FnMut(Part) -> bool) -> Result<bool, String>;
+    /// Puts a chat beside those set aside in RAM, where `switch_to` and `seat` find it. `read` fills what it is given.
+    fn take_in(&mut self, h: Head, read: &mut dyn FnMut(&mut [u8]) -> Result<(), String>) -> Result<(), String>;
     // ---- several chats at once: only for engines whose `slots` is more than 1. `busy`: the slots that read or write, the oldest first.
     fn slots(&self) -> usize { 1 }
     /// While this is set, `write` returns after the next pass.
@@ -123,7 +156,7 @@ pub trait Engine: Send {
     fn settle(&mut self, _busy: &[usize]) -> Vec<usize> { vec![] }
     fn select(&mut self, _slot: usize) {}
     /// `prepare` for the present slot, but at most about `most` tokens: (tokens known already, tokens read, whether that was all).
-    fn read(&mut self, _ids: &[u32], _most: usize) -> (usize, usize, bool) { unreachable!() }
+    fn read(&mut self, _ids: &[u32], _most: usize) -> Result<(usize, usize, bool), String> { unreachable!() }
     fn begin(&mut self, _first: u32, _max: usize, _sp: &Sampling) {}
     /// Goes on with these answers, until one is over or `pause` is set, or for a while.
     fn write(&mut self, _pens: &mut [Pen]) {}

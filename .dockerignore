@@ -1,0 +1,16 @@
+.git
+target
+*.gguf
+.env
+# local files of a native run, as in .gitignore
+settings.json
+ui.json
+connect.json
+downloads.json
+chats
+saved-chats
+page-lock.txt
+logs
+*.log
+*.profile
+*.eprof

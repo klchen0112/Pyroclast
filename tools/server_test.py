@@ -1,5 +1,5 @@
 """Tests a running Pyroclast server from outside, the way opencode uses it. Prints one line per check."""
-import base64, http.client, json, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
+import base64, http.client, json, re, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 
 B = "http://127.0.0.1:8083"
 bad = 0
@@ -17,7 +17,7 @@ def stream(body):
     out = {"text": "", "think": "", "calls": [], "finish": None, "usage": None, "timings": None, "done": False}
     for l in urllib.request.urlopen(r, timeout=300):
         l = l.decode("utf8").strip()
-        if not l: continue
+        if not l or l.startswith(":"): continue  # SSE comments carry no event
         assert l.startswith("data: "), l
         if l == "data: [DONE]": out["done"] = True; continue
         c = json.loads(l[6:])
@@ -85,7 +85,7 @@ def slots_test():
     cities = [json.loads(o["calls"][0]["function"]["arguments"]).get("city") if o["calls"] else None for o in r[:-1]]
     check("tool calls beside other answers", [(c or "").split(",")[0] for c in cities] == towns[:max(1, n - 1)] and right(r[-1], 7) and not r[-1]["calls"], f"asked for {cities}; the count beside them is right: {right(r[-1], 7)}")  # "Rome, Italy" is right too
     # a short question while a long prompt is read, and answers go on meanwhile
-    long = "".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range(4000))
+    long = "".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range(min(4000, room // 20)))
     res = {}
     a = threading.Thread(target=lambda: res.__setitem__("long", crowd([{"messages": [u("Notes.\nThe password is violet-harbour-52.\n" + long + "What is the password? Only the password.")], **quiet}])[0])); a.start(); time.sleep(0.6)
     o = crowd([count(3, 20)])[0]; a.join()
@@ -115,10 +115,10 @@ def slots_test():
         ok.append(all(right(res[i], i + 1, 60) for i in res) and time.time() - t < 2)
     check("a client that leaves disturbs no other, whichever slot it had", all(ok), str(ok))
     # chats with the same long beginning: read once, though they come together
-    shared = {"role": "system", "content": "Rules of the house:\n" + "".join(f"Rule {i}: never say {i * 57 % 9973}.\n" for i in range(900)) + "".join(f"The password for guest {i} is {w}-{i * 7}.\n" for i, w in enumerate(WORDS))}
+    shared = {"role": "system", "content": "Rules of the house:\n" + "".join(f"Rule {i}: never say {i * 57 % 9973}.\n" for i in range(900)) + "".join(f"The password for guest {i} is {w}-{i * 7 + 3}.\n" for i, w in enumerate(WORDS))}
     r = crowd([{"messages": [shared, u(f"I am guest {i % 8}. What is my password? Only the password.")], **quiet} for i in range(n)])
     new = sorted(o["usage"]["prompt_tokens"] - o["usage"]["prompt_tokens_details"]["cached_tokens"] for o in r)
-    check("agents with the same instructions read them once", all(f"{WORDS[i % 8]}-{i % 8 * 7}" in o["text"] for i, o in enumerate(r)) and new[-1] > 5000 and (n < 3 or new[-2] < 3000), f"newly read: {new}")
+    check("agents with the same instructions read them once", all(f"{WORDS[i % 8]}-{i % 8 * 7 + 3}" in o["text"] for i, o in enumerate(r)) and new[-1] > 5000 and (n < 3 or new[-2] < 3000), f"newly read: {new}")
     # more chats than slots, in turns
     doc2 = lambda k: f"Notes of group {k}. Their password is {WORDS[k % 8]}-{k}, their town is {WORDS[(k + 3) % 8]}ville.\n" + "".join(f"Item {i}: code {k}{i * 7919 % 10007}.\n" for i in range(500))
     q = [{"messages": [u(doc2(k) + "What is their password? Only the password.")], **quiet} for k in range(1, 2 * n + 1)]
@@ -133,8 +133,8 @@ if "--only-slots" in sys.argv:
 # what the plugin and the launchers look at
 h, h2 = get("/health"), get("/health", 8082)
 arch = h2["arch"]  # the test runs against every model
-check("health on both ports", h["status"] == "ok" and arch in ("nemochonk", "qwen4", "muse", "deepseek") and h["arch"] == arch and h["shim"] == arch + "-tools", f"{arch}, context {h['max_ctx']}, {h['vram_experts']} experts in VRAM")
-check("models", any(n in get("/v1/models")["data"][0]["id"] for n in {"nemochonk": ("NemoChonk",), "qwen4": ("Qwen4", "Qwen3.8"), "muse": ("Muse",), "deepseek": ("DeepSeek",)}[arch]) and get("/v1/models")["data"][0]["id"] == h["model"], h["model"])
+check("health on both ports", h["status"] == "ok" and arch in ("nemochonk", "qwen4", "muse", "deepseek", "gemma") and h["arch"] == arch and h["shim"] == arch + "-tools", f"{arch}, context {h['max_ctx']}, {h['vram_experts']} experts in VRAM")
+check("models", any(n in get("/v1/models")["data"][0]["id"] for n in {"nemochonk": ("NemoChonk",), "qwen4": ("Qwen4", "Qwen3.8"), "muse": ("Muse",), "deepseek": ("DeepSeek",), "gemma": ("emma", "G4")}[arch]) and get("/v1/models")["data"][0]["id"] == h["model"], h["model"])
 
 # who may ask: programs on this PC, also through a proxy that passes on an address; no web pages
 def ask(path, headers):
@@ -162,7 +162,7 @@ check("tool calls", s["finish"] == "tool_calls" and [a.get("city") for a in args
 m += [{"role": "assistant", "content": s["text"], "reasoning_content": s["think"], "tool_calls": s["calls"]}] + [{"role": "tool", "tool_call_id": x["id"], "content": t} for x, t in zip(s["calls"], ["-3 C, snow", "24 C, sunny"])]
 s = stream({"messages": m, "tools": T, "temperature": 0})
 check("answer from the tool results", s["finish"] == "stop" and "3" in s["text"] and "24" in s["text"], s["text"][:110].replace("\n", " "))
-again = 25 if arch == "muse" else 5 if h["model"].startswith("Qwen3.8") else 0  # Flash-Next has more marks around a tool's result; Muse writes the end of an earlier answer differently into the chat, so a little more is read again
+again = 25 if arch == "muse" else 5 if arch == "gemma" or h["model"].startswith("Qwen3.8") else 0  # Flash-Next and Gemma have more marks around a tool's result; Muse writes the end of an earlier answer differently into the chat, so a little more is read again
 unread = lambda s: s["usage"]["prompt_tokens"] - s["usage"]["prompt_tokens_details"]["cached_tokens"]
 check("earlier part of the chat reused", unread(s) < 40 + again, f"read {unread(s)} of {s['usage']['prompt_tokens']} tokens")
 # opencode sends tool arguments back without the spaces the model wrote
@@ -190,6 +190,9 @@ check("a whole file as tool argument is valid Python", good, f"{len(a.get('conte
 # not asked for, but with a city to use: with none, the argument is a near tie that the smallest rounding difference flips
 c, r = post({"messages": [u("Hello there! I fly to Paris tomorrow.")], "tools": T, "tool_choice": {"type": "function", "function": {"name": "get_weather"}}, "max_tokens": 60, "temperature": 0})
 check("forced tool", c == 200 and r["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "get_weather" and r["choices"][0]["finish_reason"] == "tool_calls")
+if arch == "nemochonk":  # at `max` it wants to think first, even within a call that has begun
+    c, r = post({"messages": [u("Hello there! I fly to Paris tomorrow.")], "tools": T, "tool_choice": {"type": "function", "function": {"name": "get_weather"}}, "max_tokens": 60, "temperature": 0, "reasoning_effort": "max"})
+    check("forced tool at the highest effort", c == 200 and [x["function"]["name"] for x in r["choices"][0]["message"].get("tool_calls") or []] == ["get_weather"], json.dumps(r["choices"][0]["message"])[:150])
 c, r = post({"messages": [u("Weather in Rome?")], "tools": T, "tool_choice": "required", "temperature": 0})
 check("required tool", c == 200 and r["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "get_weather")
 
@@ -213,6 +216,10 @@ else:
     a, z = stream({**puzzle, "max_tokens": 200}), stream({**puzzle, "max_tokens": 200, "reasoning_budget_tokens": 100000})
     check("a limit that is not reached changes nothing", (a["text"], a["think"]) == (z["text"], z["think"]) or arch == "deepseek", f"{len(a['think'])} characters of thought")
     check("wrong limits get error 400", [post({**puzzle, "reasoning_budget_tokens": x})[0] for x in (-2, 1.5, "many")] == [400] * 3)
+# without a word about thinking, `max_tokens` leaves room for an answer
+c, r = post({**{k: v for k, v in puzzle.items() if k != "reasoning_effort"}, "max_tokens": 300})
+m = r["choices"][0]["message"]
+check("thoughts leave room for the answer", len(m["content"] or "") > 5, f"{len(m.get('reasoning_content', ''))} characters of thought, then: " + (m["content"] or "")[:60].replace("\n", " "))
 
 # OpenAI's Responses API
 def responses(body, port=8083):
@@ -268,10 +275,18 @@ check("any JSON object", c == 200 and isinstance(json.loads(text(r)), dict), tex
 s = stream({"messages": [u("What is the weather in Oslo? Use the tool.")], "tools": T, "temperature": 0, "response_format": form(person)})
 check("a tool call is still possible instead", s["finish"] == "tool_calls" and json.loads(s["calls"][0]["function"]["arguments"]) == {"city": "Oslo"})
 
-# penalties
+# penalties; with Gemma the scores of all other words can be below zero here, and then a division alone never makes one of them the best:
+# it gets a little help, which alone (`weak`) is not enough. How soon the two together stop it depends on the file: with 26B in 8 bits after 86 words
+strong, little = (5, {"frequency_penalty": 0.1}) if arch == "gemma" else (1.8, {})
+tale = {"messages": [u("Write a story of about 300 words about a lighthouse keeper who finds a letter.")], "temperature": 0, "max_tokens": 400, "reasoning_effort": "none"}
+kept = lambda: (lambda t: t["draft_n_accepted"] / t["predicted_n"])(post(tale)[1]["timings"])  # the share of words that were guessed ahead
+before = kept()
 echo = {"messages": [u("Write the word echo 150 times, separated by spaces. Nothing else.")], "temperature": 0, "max_tokens": 200, "reasoning_effort": "none"}
-n = {k: text(post({**echo, **x})[1]).split().count("echo") for k, x in {"none": {}, "zero": {"frequency_penalty": 0, "repeat_penalty": 1}, "frequency": {"frequency_penalty": 1.5}, "presence": {"presence_penalty": 2}, "repeat": {"repeat_penalty": 1.8}, "vllm": {"repetition_penalty": 1.8}}.items()}
-check("penalties stop repetition, zero changes nothing", n["none"] == n["zero"] > 80 and n["frequency"] < 60 and n["repeat"] < 60 and n["vllm"] < 60, str(n))
+n = {k: text(post({**echo, **x})[1]).split().count("echo") for k, x in {"none": {}, "zero": {"frequency_penalty": 0, "repeat_penalty": 1}, "frequency": {"frequency_penalty": 1.5}, "presence": {"presence_penalty": 2}, "weak": little, "repeat": {"repeat_penalty": strong, **little}, "vllm": {"repetition_penalty": strong, **little}}.items()}
+check("penalties stop repetition, zero changes nothing", n["none"] == n["zero"] > 80 and n["weak"] > 80 and n["frequency"] < 60 and max(n["repeat"], n["vllm"]) < (0.7 * n["weak"] if arch == "gemma" else 60), str(n))
+# under penalties most guesses are wrong; the next chat must not suffer from that
+after = kept()
+check("guesses ahead come back after penalties", after > 0.6 * before, f"{before:.0%} of the words before, {after:.0%} after")
 
 # pictures
 def picture(w, h, colour):
@@ -303,27 +318,38 @@ def leave(body, wait):
     t = time.time()
     while get("/stats")["active"] and time.time() - t < 60: time.sleep(0.1)
     return time.time() - t
+many = min(5000, h["max_ctx"] // (18 if arch == "gemma" else 16)) # with little RAM the context is shorter than the prompt would be
+deep = many - 679 if arch != "gemma" else many - 1  # Gemma finds no line in the middle of 5000, in llama.cpp neither
 t = leave({"messages": [u("Write a very long novel.")]}, 2)
 check("client leaves while the answer is written", t < 3, f"free after {t:.1f} s")
-t = leave({"messages": [u("".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range(5000)))]}, 1.5)
+t = leave({"messages": [u("".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range(many)))]}, 1.5)
 check("client leaves while a long prompt is read", t < 12, f"free after {t:.1f} s")
-s = stream({"messages": [u("".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range(5000)) + "\nWhat is the value in line 4321? And in line 77?")], "temperature": 0})
-check("the cancelled prompt sent again is read correctly", all(str(i * 7919 % 10007) in s["text"] for i in (4321, 77)), f"{s['usage']['prompt_tokens_details']['cached_tokens']} of {s['usage']['prompt_tokens']} tokens reused; " + s["text"][:90].replace("\n", " "))
-s = stream({"messages": [u("".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range({"nemochonk": 430, "qwen4": 280, "muse": 390, "deepseek": 430}[arch])) + "\nIgnore the lines. Count from 1 to 250, separated by single spaces, nothing else.")], "temperature": 0, "reasoning_effort": "none"})
+s = stream({"messages": [u("".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range(many)) + f"\nWhat is the value in line {deep}? And in line 77?")], "temperature": 0})
+check("the cancelled prompt sent again is read correctly", all(str(i * 7919 % 10007) in s["text"] for i in (deep, 77)), f"{s['usage']['prompt_tokens_details']['cached_tokens']} of {s['usage']['prompt_tokens']} tokens reused; " + s["text"][:90].replace("\n", " "))
+s = stream({"messages": [u("".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range({"nemochonk": 430, "qwen4": 280, "muse": 390, "deepseek": 430, "gemma": 290}[arch])) + "\nIgnore the lines. Count from 1 to 250, separated by single spaces, nothing else.")], "temperature": 0, "reasoning_effort": "none"})
 n0, n1 = s["usage"]["prompt_tokens"], s["usage"]["total_tokens"]
 check("context grows while writing", s["text"].split() == [str(i) for i in range(1, 251)] and n0 < 4096 < n1, f"{n0} to {n1} tokens")
 
 # two conversations in turns: each must continue from its own state with exactly the text it would have had alone
 doc = lambda k: f"Notes of group {k}.\n" + "".join(f"Item {i}: code {k}{i * 7919 % 10007}, owner {['Ana', 'Bo', 'Cy', 'Di'][i * k % 4]}.\n" for i in range(700))
-ask = lambda k, q: {"messages": [u(doc(k) + q)], "temperature": 0, "max_tokens": 300}
+# DeepSeek can need over 300 tokens for its reasoning and the eleven codes and owners.
+ask = lambda k, q: {"messages": [u(doc(k) + q)], "temperature": 0, "max_tokens": 512 if arch == "deepseek" else 300}
 def turn(k, before): return {**ask(k, "Who owns item 5?"), "messages": [u(doc(k) + "Who owns item 5?"), {"role": "assistant", "content": before["text"], "reasoning_content": before["think"]}, u("And what is the code of item 650? Then list the codes and owners of items 640 to 649.")]}
 a1 = stream(ask(1, "Who owns item 5?")); alone = stream(turn(1, a1)) # this one never left the engine
 b1 = stream(ask(2, "Who owns item 5?")); a2 = stream(turn(1, a1)); b2 = stream(turn(2, b1))
 ca, cb = (x["usage"]["prompt_tokens_details"]["cached_tokens"] for x in (a2, b2))
 check("switching between two long chats keeps both", min(ca, cb) > 0.98 * a2['usage']['prompt_tokens'], f"reused {ca} and {cb} of {a2['usage']['prompt_tokens']} tokens, ready in {a2['timings']['prompt_ms']:.0f} ms")
-# DeepSeek often finds two words equally likely; which one wins then depends on where its experts lie, so only the facts have to agree
-facts = lambda a: all(f"1{i * 7919 % 10007}" in a["text"].replace(",", "") for i in range(640, 651))
-check("same text after a switch as without one", (a2["text"], a2["think"]) == (alone["text"], alone["think"]) or arch == "deepseek" and facts(a2) and facts(alone), f"{a2['usage']['completion_tokens']} tokens: " + a2["text"][:90].replace("\n", " "))
+if arch == "deepseek":
+    # Where the experts lie can break a tie between words. Check the facts even for identical
+    # replies, since both can be cut off at the same place. Code 19 must be a whole number.
+    expected = {f"1{i * 7919 % 10007}" for i in range(640, 651)}
+    def missing(a):
+        return expected - {n.replace(",", "") for n in re.findall(r"\d+(?:,\d{3}(?!\d))*", a["text"])}
+    replies = (alone, a2)
+    check("all codes before and after a switch", all(a["finish"] == "stop" and not missing(a) for a in replies),
+          str([(a["finish"], sorted(missing(a))) for a in replies]))
+else:
+    check("same text after a switch as without one", (a2["text"], a2["think"]) == (alone["text"], alone["think"]), f"{a2['usage']['completion_tokens']} tokens: " + a2["text"][:90].replace("\n", " "))
 want = f"1{650 * 7919 % 10007}"
 check("the restored chat knows its own document", want in a2["text"] + a2["think"], f"code {want}")
 

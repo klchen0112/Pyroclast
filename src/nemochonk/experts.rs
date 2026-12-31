@@ -31,9 +31,13 @@ pub const PARTS: usize = 16;
 pub const COST: (f64, f64) = (35.0, 1.6);
 /// What `time_cpu` finds on the same PC: microseconds per expert with 1 token and with 32. PYROCLAST_PACE=1 prints them.
 pub const TIMED: (f64, f64) = (38.2, 133.0);
-/// The same for i-quants, on a Ryzen 7 5800X3D (8 cores, AVX2).
-pub const IQ_COST: (f64, f64) = (120.0, 19.0);
-pub const IQ_TIMED: (f64, f64) = (140.0, 740.0);
+/// The same for i-quants, on a Ryzen 7 5800X3D (8 cores, AVX2). Less than what it takes for an expert alone: with these numbers prompts were read fastest.
+pub const IQ_COST: (f64, f64) = (60.0, 9.5);
+pub const IQ_TIMED: (f64, f64) = (124.0, 670.0);
+/// And where iq512.rs calculates them, on a Ryzen 7 7800X3D: an expert with few tokens takes less time, with many it is the same code. With lower numbers
+/// the first prompt after loading was read more slowly.
+pub const IQ512_COST: (f64, f64) = (45.0, 9.5);
+pub const IQ512_TIMED: (f64, f64) = (45.3, 526.0);
 /// Piece `q` of the second layer: rows q * 128 .. + 128. Reads only the columns whose input is not zero.
 pub unsafe fn layer2(e: *const u8, inter: *const f32, q: usize, out: *mut f32) { if wide() { avx512::layer2(e, inter, q, out) } else { avx2::layer2(e, inter, q, out) } }
 /// The same for the tokens that share an expert while writing, one after the other.
@@ -125,16 +129,24 @@ mod tests {
         let xs: Vec<Vec<f32>> = (0..5).map(|_| (0..L).map(|_| (rnd() % 20001) as f32 / 1000.0 - 10.0).collect()).collect();
         let s = unsafe { p.add(W_NIB) };
         let run = |wide: bool| unsafe {
-            let (mut one, mut many, mut out) = (vec![0f32; I], vec![vec![0f32; I]; 5], vec![0f32; L]);
+            let (mut one, mut many, mut out) = (vec![0f32; I], vec![0f32; I], vec![0f32; L]);
             let mut v = odd_numbers();
-            let (lat, to): (Vec<_>, Vec<_>) = (xs.iter().map(|x| x.as_ptr()).collect(), many.iter_mut().map(|y| y.as_mut_ptr()).collect());
             let n = v.len();
-            if wide { avx512::gemv::<24>(p, s, xs[0].as_ptr(), 0, I, one.as_mut_ptr()); avx512::act(v.as_mut_ptr(), n); avx512::gemm::<24>(p, s, &lat, I, &to); }
-            else { avx2::gemv::<24>(p, s, xs[0].as_ptr(), 0, I, one.as_mut_ptr()); avx2::act(v.as_mut_ptr(), n); avx2::gemm::<24>(p, s, &lat, I, &to); }
+            if wide { avx512::gemv::<24>(p, s, xs[0].as_ptr(), 0, I, one.as_mut_ptr()); avx512::act(v.as_mut_ptr(), n); }
+            else { avx2::gemv::<24>(p, s, xs[0].as_ptr(), 0, I, one.as_mut_ptr()); avx2::act(v.as_mut_ptr(), n); }
+            // One token uses gemm1; 2, 3, 4 and 5 cover even pairs, an odd last token and the duplicated-last-token path.
+            for tokens in 1..=5 {
+                let xs = &xs[..tokens];
+                let lat: Vec<*const f32> = xs.iter().map(|x| x.as_ptr()).collect();
+                let mut got = vec![vec![0f32; I]; tokens];
+                let to: Vec<*mut f32> = got.iter_mut().map(|y| y.as_mut_ptr()).collect();
+                if wide { avx512::gemm::<24>(p, s, &lat, I, &to); } else { avx2::gemm::<24>(p, s, &lat, I, &to); }
+                for y in got { many.extend(y); }
+            }
             let mut mid = one.clone();
             for (i, m) in mid.iter_mut().enumerate() { *m = if i % 6 == 0 || i / 32 == 9 { m.abs() } else { 0.0 }; }
             for q in 0..PIECES { if wide { avx512::layer2(p, mid.as_ptr(), q, out.as_mut_ptr()) } else { avx2::layer2(p, mid.as_ptr(), q, out.as_mut_ptr()) } }
-            (one, many.concat(), v, out)
+            (one, many, v, out)
         };
         let (a, b) = (run(true), run(false));
         assert!(a.0.iter().chain(&a.1).chain(&a.3).all(|x| x.is_finite()) && a.3.iter().any(|&x| x != 0.0));

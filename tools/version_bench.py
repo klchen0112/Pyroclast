@@ -19,7 +19,12 @@ MODELS = {  # folder or first file, context, quantization
     "muse-int4": ("Muse-Glimmer-1.5-30B-INT4/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", 40960, "INT4"),
     "muse-3bit": ("Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf", 40960, "GSQ-RCO IQ3_XXS"),
     "flash-next": ("Qwen3.8-Flash-Next-UD-Q4_K_XL-GGUF/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf", 262144, "UD-Q4_K_XL"),
+    "flash-next-iq4xs": ("Qwen3.8-Flash-Next-GGUF/UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00004.gguf", 262144, "UD-IQ4_XS"),
     "deepseek": ("DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF/DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00005.gguf", 1048576, "GSQ-RCO IQ2_XXS"),
+    "gemma-26b-qat": ("gemma-4-26B-A4B-it-qat-GGUF/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf", 262144, "QAT UD-Q4_K_XL"),
+    "gemma-26b": ("gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf", 262144, "UD-Q4_K_M"),
+    "gemma-26b-8bit": ("gemma-4-26B-A4B-it-GGUF/gemma-4-26B-A4B-it-UD-Q8_K_XL.gguf", 262144, "UD-Q8_K_XL"),
+    "gemma-31b": ("gemma-4-31B-it-GGUF/gemma-4-31B-it-Q4_K_S.gguf", 35840, "Q4_K_S"),  # as much as 24 GB hold
 }
 PORT = 8083
 
@@ -38,12 +43,14 @@ def main():
     for port in (PORT, 8082):
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", port)) == 0: sys.exit(f"port {port} is taken: another engine is running")
-    config = out / "config.json"
-    config.write_text(json.dumps({"prefill_depths": [2000, 8000, 16000, 32000]}, indent=2), encoding="utf8")
     for name in a.only.split(","):
         where, ctx, quant = MODELS[name]
+        config = out / ("config.json" if ctx > 34000 else f"config-{name}.json")  # only prompts that fit
+        config.write_text(json.dumps({"prefill_depths": [d for d in (2000, 8000, 16000, 32000) if d + 2000 < ctx]}, indent=2), encoding="utf8")
         log = Path(tempfile.gettempdir()) / f"pyroclast-bench-{name}.log"
-        with open(log, "w") as f: p = subprocess.Popen([a.exe, "serve", "--model", a.models / where, "--ctx", str(ctx)], stdout=f, stderr=subprocess.STDOUT)
+        # what earlier runs needed must not help: "--learn off", which versions before 0.6.4 do not know
+        plain = [] if [int(x) for x in version.split(".")] < [0, 6, 4] else ["--learn", "off"]
+        with open(log, "w") as f: p = subprocess.Popen([a.exe, "serve", "--model", a.models / where, "--ctx", str(ctx), *plain], stdout=f, stderr=subprocess.STDOUT)
         try:
             t, health = time.time(), {}
             while health.get("status") != "ok":
@@ -53,7 +60,7 @@ def main():
                 except OSError: pass
             print(f"{name}: version {health['version']}, ready after {time.time() - t:.0f} s", flush=True)
             for kind, phase in (("writing", "--decode"), ("reading", "--prefill")):
-                notes = dict(engine=f"Pyroclast {version}", gpu=a.gpu, cpu=a.cpu, ram=a.ram, quant=quant, ctx=ctx, draft="DFlash2 Q4_0, 15 tokens" if name == "muse" else "DFlash2 Q4_K, 15 tokens" if name in ("muse-int4", "muse-3bit") else "DSpark + copy guessing" if name == "deepseek" else "own MTP head + copy guessing")
+                notes = dict(engine=f"Pyroclast {version}", gpu=a.gpu, cpu=a.cpu, ram=a.ram, quant=quant, ctx=ctx, draft="DFlash2 Q4_0, 15 tokens" if name == "muse" else "DFlash2 Q4_K, 15 tokens" if name in ("muse-int4", "muse-3bit") else "DSpark + copy guessing" if name == "deepseek" else "MTP Q8_0, 15 tokens + copy guessing" if name == "gemma-31b" else "MTP Q4_0 + copy guessing" if name == "gemma-26b-qat" else "MTP Q8_0 + copy guessing" if name.startswith("gemma") else "own MTP head + copy guessing")
                 t, to = time.time(), out / f"{name}-{kind}.json"
                 r = subprocess.run(["betterbench", "run", "--endpoint", f"http://127.0.0.1:{PORT}/v1", "--model", health["model"], "--quick", phase, "--config", config, "--no-update-check", "--no-html", "--out", to,
                                     *(x for k, v in notes.items() for x in ("--note", f"{k}={v}"))], env=dict(os.environ, PYTHONIOENCODING="utf-8"), capture_output=True, text=True, encoding="utf8", errors="replace")

@@ -58,24 +58,45 @@ ATTN_KERNEL(256, soft)
 #pragma unroll
     for (int i = 0; i < 8; ++i) if (l + i * 256 < n) p[l + i * 256] = v[i] * s;
 }
-// Weighted sum of `chunk` values for all 16 heads into part[t][chunk][head][256].
-ATTN_KERNEL(32, val)
-    const int t = gidy(), lane = tid(), n = keys_of(a, t), g = gid(), i0 = g * a.chunk;
-    const int chunks = (TOPN + a.chunk - 1) / a.chunk;
-    f32x4 acc[AH][2];
+// Softmax for rows of at most 256 keys: one wave, with each block of 32 keys summed as the 256-thread version sums its wave.
+ATTN_KERNEL(32, soft_short)
+    const int h = gid(), t = gidy(), l = tid(), n = keys_of(a, t);
+    f32* p = a.dots + ((i64)t * AH + h) * TOPN;
+    f32 v[8], m = -3.4e38f;
 #pragma unroll
-    for (int h = 0; h < AH; ++h) acc[h][0] = acc[h][1] = (f32x4){0, 0, 0, 0};
+    for (int i = 0; i < 8; ++i) { const int j = l + i * 32; v[i] = j < n ? p[j] : -3.4e38f; m = v[i] > m ? v[i] : m; }
+    auto mx = [&](u32 o) { const f32 f = as_f32(o); m = f > m ? f : m; };
+    mx(xmask<1>(as_u32(m))); mx(xmask<2>(as_u32(m))); mx(xmask<4>(as_u32(m))); mx(xmask<8>(as_u32(m))); mx(swap16(as_u32(m)));
+    f32 s = 0;
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        const int j = l + i * 32;
+        v[i] = j < n ? __ocml_exp_f32(v[i] - m) : 0.0f;
+        s += lane_sum<32>(v[i]);
+    }
+    s = 1.0f / s;
+#pragma unroll
+    for (int i = 0; i < 8; ++i) { const int j = l + i * 32; if (j < n) p[j] = v[i] * s; }
+}
+// Weighted sum of `chunk` values into part[t][chunk][head][256]. Four groups share a chunk: each takes 4 of the 16 heads,
+// which lowers register use; each head still adds its keys in the same order.
+ATTN_KERNEL(32, val)
+    const int t = gidy(), lane = tid(), n = keys_of(a, t), g = gid() >> 2, heads = (gid() & 3) * 4, i0 = g * a.chunk;
+    const int chunks = (TOPN + a.chunk - 1) / a.chunk;
+    f32x4 acc[4][2];
+#pragma unroll
+    for (int h = 0; h < 4; ++h) acc[h][0] = acc[h][1] = (f32x4){0, 0, 0, 0};
     const int i1 = i0 + a.chunk < n ? i0 + a.chunk : n;
     const f32* dots = a.dots + (i64)t * AH * TOPN;
-#pragma unroll 8
+#pragma unroll 2
     for (int i = i0; i < i1; ++i) {
         const u32 p = a.list ? a.list[(i64)t * TOPN + i] : i;
         const f16x8 v = *(const f16x8*)(kv_v(a.kv, a.layer, p) + lane * 8);
         const f32x4 v0 = {(f32)v[0], (f32)v[1], (f32)v[2], (f32)v[3]}, v1 = {(f32)v[4], (f32)v[5], (f32)v[6], (f32)v[7]};
 #pragma unroll
-        for (int h = 0; h < AH; ++h) { const f32 w = dots[h * TOPN + i]; acc[h][0] += v0 * w; acc[h][1] += v1 * w; }
+        for (int h = 0; h < 4; ++h) { const f32 w = dots[(heads + h) * TOPN + i]; acc[h][0] += v0 * w; acc[h][1] += v1 * w; }
     }
     f32* out = a.part + ((i64)t * chunks + g) * AH * AD;
 #pragma unroll
-    for (int h = 0; h < AH; ++h) { f32x4* o = (f32x4*)(out + h * AD + lane * 8); o[0] = acc[h][0]; o[1] = acc[h][1]; }
+    for (int h = 0; h < 4; ++h) { f32x4* o = (f32x4*)(out + (heads + h) * AD + lane * 8); o[0] = acc[h][0]; o[1] = acc[h][1]; }
 }

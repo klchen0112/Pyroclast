@@ -159,23 +159,77 @@ mod imp {
     fn number(p: impl AsRef<Path>) -> Option<u64> { text(p).parse().ok() }
     fn all(dir: impl AsRef<Path>) -> Vec<PathBuf> { std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect() }
 
-    pub struct Gpu(Option<PathBuf>);
+    pub struct Gpu(Option<(PathBuf, String)>);
     impl Gpu {
-        pub fn new(card: Option<&Card>) -> Gpu { Gpu(card.map(|c| Path::new("/sys/bus/pci/devices").join(&c.id))) }
+        pub fn new(card: Option<&Card>) -> Gpu { Gpu(card.map(|c| (Path::new("/sys/bus/pci/devices").join(&c.id), c.id.clone()))) }
         pub fn read(&self, pid: Option<u32>) -> Now {
-            let Some(d) = &self.0 else { return Now::default() };
-            let h = all(d.join("hwmon")).into_iter().next().unwrap_or_default();
-            let temp = |label: &str| all(&h).into_iter().find(|p| p.to_string_lossy().ends_with("_label") && text(p) == label).and_then(|p| number(p.to_string_lossy().replace("_label", "_input")));
+            let Some((d, pci_id)) = &self.0 else { return Now::default() };
+            let hwmons = all(d.join("hwmon"));
+            let h = hwmons.iter().find(|p| text(p.join("name")) == "amdgpu").or_else(|| hwmons.first()).cloned();
+            let temp = |h: &Path, label: &str| all(h).into_iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().ends_with("_label")) && text(p) == label).and_then(|p| hwmon_input_path(&p)).and_then(number);
             let small = |x: Option<u64>, by: u64| x.map(|x| (x / by) as u32);
             let used = number(d.join("mem_info_vram_used"));
             // when the driver has to move memory to RAM it still counts it for the process, but the card and the borrowed RAM show it
-            let own = pid.and_then(|p| Some((on_card(p)?.min(used?) as f64, number(d.join("mem_info_gtt_used")).unwrap_or(0) as f64)));
-            Now { load: small(number(d.join("gpu_busy_percent")), 1), clock: small(number(h.join("freq1_input")), 1_000_000), power: small(number(h.join("power1_average")).or_else(|| number(h.join("power1_input"))), 1_000_000),
-                hot: small(temp("junction").or_else(|| temp("edge")).or_else(|| number(h.join("temp1_input"))), 1000), own, ..Now::default() }
+            let own = pid.and_then(|p| Some((on_card(p, pci_id)?.min(used?) as f64, number(d.join("mem_info_gtt_used")).unwrap_or(0) as f64)));
+            let (clock, power, hot) = match h.as_deref() {
+                Some(h) => (
+                    small(number(h.join("freq1_input")), 1_000_000),
+                    small(number(h.join("power1_average")).or_else(|| number(h.join("power1_input"))), 1_000_000),
+                    small(temp(h, "junction").or_else(|| temp(h, "edge")).or_else(|| number(h.join("temp1_input"))), 1000),
+                ),
+                None => (None, None, None),
+            };
+            Now { load: small(number(d.join("gpu_busy_percent")), 1), clock, power, hot, own, ..Now::default() }
         }
     }
-    /// Bytes that a process has on the card on which it has most.
-    fn on_card(pid: u32) -> Option<u64> { all(format!("/sys/class/kfd/kfd/proc/{pid}")).iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("vram_"))).filter_map(number).max() }
+    /// Replaces a trailing `_label` suffix on the file name without touching parent directory names.
+    pub(super) fn hwmon_input_path(label_path: &Path) -> Option<PathBuf> {
+        let name = label_path.file_name()?.to_str()?;
+        let stem = name.strip_suffix("_label")?;
+        Some(label_path.with_file_name(format!("{stem}_input")))
+    }
+    fn parse_size_bytes(raw: &str) -> Option<u64> {
+        let mut it = raw.split_whitespace();
+        let n: u64 = it.next()?.parse().ok()?;
+        let unit = it.next().unwrap_or("B");
+        match unit {
+            "B" | "bytes" => Some(n),
+            "KiB" | "KB" | "kB" => n.checked_mul(1024),
+            "MiB" | "MB" => n.checked_mul(1024 * 1024),
+            "GiB" | "GB" => n.checked_mul(1024 * 1024 * 1024),
+            _ => None,
+        }
+    }
+    /// Sums `drm-memory-vram` across unique DRM client IDs bound to `pci_id`.
+    pub(super) fn parse_fdinfo_vram(entries: &[String], pci_id: &str) -> Option<u64> {
+        let want = pci_id.trim();
+        let mut clients = std::collections::HashMap::<String, u64>::new();
+        for text in entries {
+            let (mut pdev, mut client, mut vram) = (None, None, None);
+            for line in text.lines() {
+                let Some((k, v)) = line.split_once(':') else { continue };
+                match k.trim() {
+                    "drm-pdev" => pdev = Some(v.trim()),
+                    "drm-client-id" => client = Some(v.trim().to_string()),
+                    "drm-memory-vram" => vram = parse_size_bytes(v.trim()),
+                    _ => {}
+                }
+            }
+            if !want.is_empty() && !pdev.is_some_and(|p| p.eq_ignore_ascii_case(want)) { continue; }
+            if let (Some(id), Some(bytes)) = (client, vram) {
+                let slot = clients.entry(id).or_insert(0);
+                *slot = (*slot).max(bytes);
+            }
+        }
+        (!clients.is_empty()).then(|| clients.values().sum())
+    }
+    /// Bytes that a process has on the card: prefers KFD per-process VRAM, falls back to DRM fdinfo.
+    fn on_card(pid: u32, pci_id: &str) -> Option<u64> {
+        let kfd = all(format!("/sys/class/kfd/kfd/proc/{pid}")).iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("vram_"))).filter_map(number).max();
+        if kfd.is_some() { return kfd; }
+        let entries: Vec<String> = all(format!("/proc/{pid}/fdinfo")).into_iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+        parse_fdinfo_vram(&entries, pci_id)
+    }
     pub fn cpu() -> Option<(u64, u64)> {
         let s = text("/proc/stat");
         let t: Vec<u64> = s.lines().next()?.split_whitespace().skip(1).take(8).filter_map(|x| x.parse().ok()).collect(); // user nice system idle iowait ...
@@ -190,14 +244,35 @@ mod imp {
         let ticks = unsafe { sysconf(2) }.max(1) as f64; // _SC_CLK_TCK
         Some(SystemTime::UNIX_EPOCH + Duration::from_secs(boot) + Duration::from_secs_f64(*stat(pid)?.get(18)? as f64 / ticks))
     }
+    /// Whether a `/proc/<pid>/cmdline` argv vector launches `pyroclast serve` on `port`.
+    pub(super) fn cmdline_serves_port(words: &[String], port: u16, is_same_exe: bool) -> bool {
+        let Some(first) = words.first() else { return false };
+        let exe_match = is_same_exe || Path::new(first).file_name().and_then(|n| n.to_str()) == Some("pyroclast");
+        if !exe_match || !words.iter().any(|w| w == "serve") { return false; }
+        let mut ports = None;
+        let mut i = 1;
+        while i < words.len() {
+            if words[i] == "--port" {
+                ports = words.get(i + 1).map(|s| s.as_str());
+                break;
+            }
+            if let Some(v) = words[i].strip_prefix("--port=") {
+                ports = Some(v);
+                break;
+            }
+            i += 1;
+        }
+        let target = port.to_string();
+        ports.unwrap_or("8083,8082").split(',').any(|p| p.trim() == target)
+    }
     /// The Pyroclast that serves on a port.
     pub fn listener(port: u16) -> Option<u32> {
         all("/proc").iter().find_map(|p| {
             let pid: u32 = p.file_name()?.to_str()?.parse().ok()?;
             let line = std::fs::read(p.join("cmdline")).ok()?;
-            let words: Vec<String> = line.split(|&b| b == 0).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
-            let ports = words.iter().position(|w| w == "--port").and_then(|i| words.get(i + 1)).cloned().unwrap_or("8083,8082".into());
-            (words[0].ends_with("pyroclast") && words.iter().any(|w| w == "serve") && ports.split(',').any(|p| p.trim() == port.to_string())).then_some(pid)
+            if line.is_empty() { return None; }
+            let words: Vec<String> = line.split(|&b| b == 0).filter(|w| !w.is_empty()).map(|w| String::from_utf8_lossy(w).into_owned()).collect();
+            cmdline_serves_port(&words, port, super::super::pc::is_us(pid)).then_some(pid)
         })
     }
 }
@@ -223,5 +298,27 @@ mod tests {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             assert_eq!(listener(l.local_addr().unwrap().port()), Some(me));
         }
+    }
+    #[cfg(not(windows))]
+    #[test] fn linux_sensor_helpers() {
+        use std::path::Path;
+        assert_eq!(imp::hwmon_input_path(Path::new("/sys/my_label/hwmon0/temp2_label")), Some(Path::new("/sys/my_label/hwmon0/temp2_input").to_path_buf()));
+        assert_eq!(imp::hwmon_input_path(Path::new("/sys/hwmon0/temp2_input")), None);
+        let fdinfo = vec![
+            "drm-pdev:\t0000:03:00.0\ndrm-client-id:\t7\ndrm-memory-vram:\t1024 KiB\n".to_string(),
+            "drm-pdev:\t0000:03:00.0\ndrm-client-id:\t7\ndrm-memory-vram:\t1024 KiB\n".to_string(),
+            "drm-pdev:\t0000:03:00.0\ndrm-client-id:\t8\ndrm-memory-vram:\t2 MiB\n".to_string(),
+            "drm-pdev:\t0000:09:00.0\ndrm-client-id:\t9\ndrm-memory-vram:\t4 GiB\n".to_string(),
+        ];
+        assert_eq!(imp::parse_fdinfo_vram(&fdinfo, "0000:03:00.0"), Some(1024 * 1024 + 2 * 1024 * 1024));
+        assert_eq!(imp::parse_fdinfo_vram(&fdinfo, "0000:aa:00.0"), None);
+        let argv = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!imp::cmdline_serves_port(&[], 8083, false));
+        assert!(imp::cmdline_serves_port(&argv(&["/opt/pyroclast", "serve"]), 8083, false));
+        assert!(imp::cmdline_serves_port(&argv(&["pyroclast", "serve"]), 8082, false));
+        assert!(!imp::cmdline_serves_port(&argv(&["my-pyroclast", "serve"]), 8083, false));
+        assert!(imp::cmdline_serves_port(&argv(&["my-bin", "serve", "--port", "9001"]), 9001, true));
+        assert!(imp::cmdline_serves_port(&argv(&["/usr/bin/pyroclast", "serve", "--port=9002,9003"]), 9003, false));
+        assert!(!imp::cmdline_serves_port(&argv(&["/usr/bin/pyroclast", "serve", "--port=9002"]), 8083, false));
     }
 }

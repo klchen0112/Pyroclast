@@ -1,0 +1,79 @@
+warning: pyroclast@0.7.1: building for the card in this PC only: gfx1100. PYROCLAST_CHIPS=all builds for every card
+warning: field `0` is never read
+   --> src/nemochonk/any.rs:172:55
+    |
+172 |     #[repr(align(4096))] #[derive(Clone)] struct Page([u8; 4096]);
+    |                                                  ---- ^^^^^^^^^^
+    |                                                  |
+    |                                                  field in this struct
+    |
+    = help: consider removing this field
+    = note: `Page` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `0` is never read
+   --> src/nemochonk/experts.rs:104:54
+    |
+104 |         #[repr(align(64))] #[derive(Clone)] struct A([u8; 64]);
+    |                                                    - ^^^^^^^^
+    |                                                    |
+    |                                                    field in this struct
+    |
+    = help: consider removing this field
+    = note: `A` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `0` is never read
+   --> src/nemochonk/experts.rs:121:54
+    |
+121 |         #[repr(align(64))] #[derive(Clone)] struct A([u8; 64]);
+    |                                                    - ^^^^^^^^
+    |                                                    |
+    |                                                    field in this struct
+    |
+    = help: consider removing this field
+    = note: `A` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: associated function `new` is never used
+   --> src/store.rs:116:12
+    |
+110 | impl Store {
+    | ---------- associated function in this implementation
+...
+116 |     pub fn new(slot: usize, places: usize, group: usize, parts: u8, direct: Vec<Ptr>, on_ssd: bool) -> Res...
+    |            ^^^
+
+warning: field `first` is never read
+   --> src/ui/hub.rs:167:112
+    |
+167 | ...ct Plan { pub title: String, pub kind: Kind, pub items: Vec<Item>, roles: Vec<Role>, repo: String, pub first: P...
+    |       ---- field in this struct                                                                           ^^^^^
+    |
+    = note: `Plan` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: `pyroclast` (bin "pyroclast" test) generated 5 warnings
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.00s
+     Running unittests src/main.rs (target/release/build/pyroclast/95fdec0586e8d19b/out/pyroclast-95fdec0586e8d19b)
+
+running 1 test
+types [39, 39], 1 at once, 128 rows: us per expert: first 31, second 11, both 42
+types [39, 39], 2 at once, 128 rows: us per expert: first 31, second 10, both 36
+types [39, 39], 3 at once, 128 rows: us per expert: first 29, second 8, both 35
+types [21, 18], 1 at once, 128 rows: us per expert: first 78, second 38, both 115
+types [21, 18], 2 at once, 128 rows: us per expert: first 64, second 28, both 85
+types [21, 18], 3 at once, 128 rows: us per expert: first 61, second 25, both 86
+types [21, 21], 1 at once, 128 rows: us per expert: first 78, second 53, both 131
+types [21, 21], 2 at once, 128 rows: us per expert: first 66, second 39, both 96
+types [21, 21], 3 at once, 128 rows: us per expert: first 62, second 35, both 95
+types [21, 22], 1 at once, 128 rows: us per expert: first 56, second 46, both 103
+types [21, 22], 1 at once,  64 rows: us per expert: first 58, second 46, both 104
+types [21, 22], 1 at once,  32 rows: us per expert: first 56, second 47, both 103
+types [21, 22], 2 at once, 128 rows: us per expert: first 55, second 46, both 100
+types [21, 22], 2 at once,  64 rows: us per expert: first 55, second 46, both 101
+types [21, 22], 2 at once,  32 rows: us per expert: first 55, second 47, both 99
+types [21, 22], 3 at once, 128 rows: us per expert: first 51, second 46, both 97
+types [21, 22], 3 at once,  64 rows: us per expert: first 51, second 47, both 97
+types [21, 22], 3 at once,  32 rows: us per expert: first 51, second 47, both 97
+test nemochonk::iq::tests::ram_speed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 345 filtered out; finished in 2.35s
+

@@ -53,7 +53,14 @@ pub fn header() -> String {
         let v: Vec<String> = parts.iter().flat_map(|p| p.iter()).map(|w| format!("{w}")).collect();
         format!("static const __attribute__((device)) u16 {name}[{}] = {{\n{}\n}};\n", v.len(), v.chunks(32).map(|c| c.join(",")).collect::<Vec<_>>().join(",\n"))
     };
-    format!("// Written by build.rs from src/qwen4/grids.rs: the codebooks of the i-quants, 2 or 3 bits per weight. See there for where they come from.\n#pragma once\n#define GRID3_X {X3_AT}u\n#define GRID2_ONE {M_AT}u\n{}{}", list("GRID3", &[&IQ3S, &IQ3XXS]), list("GRID2", &[&IQ2XXS, &IQ2XS, &IQ2S, &IQ1S]))
+    // The byte tables `four` and `eight` themselves, so that the kernels read the numbers of a block with one lookup instead of
+    // spreading the bits of each index themselves.
+    let nums = |name: &str, ty: &str, v: Vec<String>, per: usize| {
+        format!("static const __attribute__((device)) {ty} {name}[{}] = {{\n{}\n}};\n", v.len(), v.chunks(per).map(|c| c.join(",")).collect::<Vec<_>>().join(",\n"))
+    };
+    let g3x = nums("GRID3X", "u32", four().iter().map(|v| format!("{v}")).collect(), 16);
+    let g2x = nums("GRID2X", "u64", eight().iter().map(|v| format!("{v}")).collect(), 8);
+    format!("// Written by build.rs from src/qwen4/grids.rs: the codebooks of the i-quants, 2 or 3 bits per weight. See there for where they come from.\n#pragma once\n#define GRID3_X {X3_AT}u\n#define GRID2_ONE {M_AT}u\n{}{}{}{}", list("GRID3", &[&IQ3S, &IQ3XXS]), list("GRID2", &[&IQ2XXS, &IQ2XS, &IQ2S, &IQ1S]), g3x, g2x)
 }
 
 /// grids16.h for kernels/mix.h: the same groups as whole f16 numbers without signs. MIX3: 4 weights per entry, in the order of `four`;

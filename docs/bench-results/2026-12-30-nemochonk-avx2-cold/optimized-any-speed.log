@@ -1,0 +1,17 @@
+
+running 1 test
+type 12:    411     82
+type 13:    558    111
+type 14:    614    128
+type 8:    493    120
+type 2:    374     66
+type 23:    438     69
+type 21:    414     73
+type 11:    469     76
+type 10:    451     99
+type 6:    482     98
+type 39:    257     57
+test nemochonk::any::tests::speed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 346 filtered out; finished in 1.31s
+

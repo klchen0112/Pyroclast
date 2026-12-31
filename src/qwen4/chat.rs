@@ -21,7 +21,7 @@ pub fn text(m: &J) -> Result<String, String> {
         Some(_) => Err("a message's content must be text or a list of parts".into()),
     }
 }
-fn effort(body: &J) -> Result<&'static str, String> {
+pub fn effort(body: &J) -> Result<&'static str, String> {
     let kw = |k: &str| body.get("chat_template_kwargs").and_then(|x| x.get(k));
     let set = body.get("reasoning_effort").or_else(|| body.get("reasoning").and_then(|r| r.get("effort"))).or_else(|| kw("reasoning_effort")).and_then(|e| e.str());
     if kw("enable_thinking").or(body.get("enable_thinking")) == Some(&J::Bool(false)) { return Ok("off"); }

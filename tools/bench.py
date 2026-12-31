@@ -1,10 +1,10 @@
 """Pyroclast standard benchmark (protocol pyroclast-bench-v1), after Strata's benchmark protocol.
 
-Beats a running Pyroclast server over loopback HTTP, streaming, one request at a time (the server is serial).
+Beats a running Pyroclast server over loopback HTTP, streaming, one request at a time.
 Prompt and decode rates come from the server's own timings (prompt_n/prompt_ms, predicted_n/predicted_ms,
 the llama.cpp field names), never from counting stream chunks. TTFT and total time are client wall clock.
 
-    python tools/bench.py [--base http://127.0.0.1:8083] [--rounds 3] [--skip-sanity]
+    python tools/bench.py [--base http://127.0.0.1:8083] [--rounds 3] [--skip-sanity] [--pause-seconds 0]
                           [--gpu "AMD Radeon RX 7900 XTX"] [--cpu "..."] [--ram-gib 96]
 
 Writes docs/bench-results/<date>-pyroclast-<gpu>-<run-id>/{results.json, outputs.jsonl, README.md}.
@@ -175,11 +175,15 @@ def main():
     ap.add_argument("--base", default="http://127.0.0.1:8083")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--skip-sanity", action="store_true")
+    ap.add_argument("--pause-seconds", type=int, default=0,
+                    help="Idle time between requests, excluded from each request's timing")
     ap.add_argument("--gpu", default="not recorded")
     ap.add_argument("--cpu", default=platform.processor() or "not recorded")
     ap.add_argument("--ram-gib", type=float, default=0)
     ap.add_argument("--out", default=str(ROOT / "docs" / "bench-results"))
     a = ap.parse_args()
+    if a.pause_seconds < 0:
+        ap.error("--pause-seconds must be nonnegative")
 
     client = Client(a.base)
     try:
@@ -219,6 +223,8 @@ def main():
     print(f"Pyroclast at {a.base}: {health.get('vram_experts')} of {health.get('total_experts')} experts in VRAM, context {health['max_ctx']:,}", flush=True)
     for phase, case, rep, body in plan:
         rid = "warmup" if phase == "warmup" else f"{phase}-{case}-r{rep}" if phase == "performance" else f"sanity-{case}"
+        if requests and a.pause_seconds:
+            time.sleep(a.pause_seconds)
         out = client.stream(body)
         r = rates(out)
         status = "failed" if out["error"] or out["finish"] is None else "truncated" if out["finish"] == "length" else "completed"
@@ -269,16 +275,20 @@ def main():
                   "prompt_tps uses freshly read tokens only (prompt_n); cached_tokens are reported per request",
                   "warm expert cache: the server had already answered requests before this run"],
     }
+    if a.pause_seconds:
+        result["configuration"]["pause_seconds"] = a.pause_seconds
+        result["notes"].append("duration_s is the sum of request times and excludes pauses between requests.")
     outdir = Path(a.out) / f"{started:%Y-%m-%d}-pyroclast-{run_id}"
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "results.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
     (outdir / "outputs.jsonl").write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in outputs), encoding="utf8")
 
+    pause = f" The client paused {a.pause_seconds} s between requests. Timings exclude these pauses." if a.pause_seconds else ""
     lines = [f"# Pyroclast benchmark — {started:%Y-%m-%d}", "",
              f"Protocol `pyroclast-bench-v1` ({'complete' if len(requests) == len(plan) else 'partial'} run, {duration:.0f} s of requests), "
              f"{a.gpu}, {a.cpu}, {platform.system()} {platform.release()}. Model: `{model_id}`. "
              f"{health.get('vram_experts')} of {health.get('total_experts')} experts in VRAM at start, context {health.get('max_ctx'):,}. "
-             "Server already warm (expert cache enabled); loopback, concurrency 1, greedy (temperature 0), seeds 1-3, 512-token cap.", "",
+             "Server already warm (expert cache enabled); loopback, concurrency 1, greedy (temperature 0), seeds 1-3, 512-token cap." + pause, "",
              "| Case | Prompt tokens | Read tok/s (median, min-max) | Decode tok/s (median, min-max) | TTFT s (median) | Capped | n |",
              "| --- | ---: | --- | --- | ---: | ---: | ---: |"]
     for s in summaries:

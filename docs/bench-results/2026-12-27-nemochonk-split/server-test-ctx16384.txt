@@ -1,0 +1,60 @@
+ok      health on both ports  | nemochonk, context 16384, 4590 experts in VRAM
+ok      models  | NemoChonk-Nano-95B-A7B-Preview-Uncensored-MXFP4_MOE
+ok      web pages refused, proxies served  | [200, 200, 403, 403, 403]
+ok      short answer without reasoning  | 391
+ok      streamed answer with reasoning  | Air molecules scatter blue light more than red—Rayleigh scattering—so blue reaches your eyes from all directio
+ok      drafted tokens reported  | 47 of 71 right, 134 written
+ok      stats
+ok      tool calls  | [{'city': 'Oslo'}, {'city': 'Lima'}]
+ok      answer from the tool results  | - **Oslo:** -3°C, snow - **Lima:** 24°C, sunny
+ok      earlier part of the chat reused  | read 14 of 233 tokens
+ok      an answer sent back with other spaces is not read again  | wrote 391, then read 4 tokens
+ok      a new chat does not read the same instructions again  | read 2727, then 6 tokens
+ok      a new chat after a long chat does not read the same instructions again  | read 5452, then 6 tokens
+ok      a whole file as tool argument is valid Python  | 1025 characters
+ok      forced tool
+ok      required tool
+ok      stop string  | 7 8 9 10 11 
+ok      length limit
+ok      wrong requests get error 400
+ok      web pages from elsewhere are refused
+ok      too long a prompt  | request (66400 tokens) exceeds the available context size (16384 tokens), try in
+ok      a limit for the thoughts  | 194 characters of thought, then: I need three **different prime numbers** that add up to 47. 
+ok      a limit that is not reached changes nothing  | 662 characters of thought
+ok      wrong limits get error 400
+ok      responses: an answer  | '391', 16 of 20 tokens thought
+ok      responses: a streamed tool call  | 37 events
+ok      responses: the answer from its result, the chat not read again  | read 7 of 201 tokens; The weather in Oslo is **-3°C with snow**. ❄️
+ok      responses: JSON by a schema
+ok      responses: limits and errors
+ok      model details
+ok      JSON by a schema  | {   "name": "Ada Lovelace",   "age": 36,   "city": "London" }
+ok      the schema holds even against the wish for a poem  | { "mood": "calm",   "score": 0.94,   "lines": [     "The sea breathes soft in银",     "It combs the shore with d",     "It carries songs from w",     "
+ok      any JSON object  | { "fruits": [ { "name": "Apple", "colour": "Red" }, { "name": "Banana", "colour": "Yellow" }, { "nam
+ok      a tool call is still possible instead
+ok      penalties stop repetition, zero changes nothing  | {'none': 200, 'zero': 200, 'frequency': 13, 'presence': 200, 'repeat': 1, 'vllm': 1}
+ok      damaged pictures and links get error 400
+ok      client leaves while the answer is written  | free after 0.1 s
+ok      client leaves while a long prompt is read  | free after 0.0 s
+Traceback (most recent call last):
+  File "/home/nicky/Desktop/LocalAI/Pyroclast/tools/server_test.py", line 310, in <module>
+    s = stream({"messages": [u("".join(f"Line {i}: value {i * 7919 % 10007}.\n" for i in range(5000)) + "\nWhat is the value in line 4321? And in line 77?")], "temperature": 0})
+  File "/home/nicky/Desktop/LocalAI/Pyroclast/tools/server_test.py", line 18, in stream
+    for l in urllib.request.urlopen(r, timeout=300):
+             ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 493, in open
+    response = meth(req, response)
+  File "/usr/lib/python3.14/urllib/request.py", line 602, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/usr/lib/python3.14/urllib/request.py", line 531, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 464, in _call_chain
+    result = func(*args)
+  File "/usr/lib/python3.14/urllib/request.py", line 611, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 400: Bad Request

@@ -5,9 +5,13 @@
 // The format is looked up once, before a loop (`any_pick`), and the loop is compiled for each format, with the arithmetic of the kernels
 // that know only a few formats. Looked up for every block instead, the branches between the loads cost 5 to 14% of a writing step.
 #pragma once
+#if defined(NEXT) && defined(MORE)
+#define TIGHT                                              // Flash-Next's experts in IQ2_S lie as tight as in the file: A_IQ2T
+#include "grids.h"
+#endif
 
 // The formats by their numbers in GGUF files. Those from A_Q41 on are only for words and tables, or for the Qwen models (MORE).
-enum { A_Q40 = 2, A_Q50 = 6, A_Q80 = 8, A_Q2K = 10, A_Q3K = 11, A_Q4K = 12, A_Q5K = 13, A_Q6K = 14, A_IQ3S = 21, A_IQ4XS = 23, A_F16 = 1, A_Q41 = 3, A_Q51 = 7, A_IQ4NL = 20, A_BF16 = 30, A_IQ3XXS = 18, A_IQ2S = 22 };
+enum { A_Q40 = 2, A_Q50 = 6, A_Q80 = 8, A_Q2K = 10, A_Q3K = 11, A_Q4K = 12, A_Q5K = 13, A_Q6K = 14, A_IQ3S = 21, A_IQ4XS = 23, A_F16 = 1, A_Q41 = 3, A_Q51 = 7, A_IQ4NL = 20, A_BF16 = 30, A_IQ3XXS = 18, A_IQ2S = 22, A_IQ2T = 24 };
 // any_adds: formats with an f16 per 32 weights that is added; these lie where the others have two per 256. any_looks: 4 bits pick one of
 // 16 numbers, sizes and signs of an i-quant (LOOK in kq.rs).
 #ifdef MORE
@@ -17,6 +21,10 @@ DEV constexpr bool any_looks(int f) { return f == A_IQ3XXS || f == A_IQ2S; }
 DEV constexpr bool any_adds(int) { return false; }
 DEV constexpr bool any_looks(int) { return false; }
 #endif
+// IQ2_T in src/qwen4/kq.rs: per 32 weights 8 bytes with the low bytes of four indices and the signs, then 2 bytes with the upper bits of the
+// indices and two scales, then an f16 per 256. Only experts have it, and what it gives is what A_IQ2S gives, to the last bit.
+DEV constexpr bool any_tight(int f) { return f == A_IQ2T; }
+template <int F> DEV constexpr i64 any_sc_at(i64 n) { return any_tight(F) ? n / 4 : n / 2; }
 // Without MORE some lines below are as they were before MORE: NemoChonk's kernels stay the same, instruction for instruction.
 #ifdef MORE
 DEV constexpr i64 any_third(int f, i64 n) { return any_adds(f) ? n / 16 : n / 64; }
@@ -28,7 +36,9 @@ DEV int any_more(int f) { return f == A_Q5K || f == A_Q50 || (any_adds(f) && f =
 #else
 DEV int any_more(int f) { return f == A_Q5K || f == A_Q50 ? 4 : f == A_Q6K ? 8 : f == A_Q80 ? 16 : 0; } // bytes of upper bits per 32 weights
 #endif
-#ifdef MORE
+#ifdef TIGHT
+DEV i64 any_size(int f, i64 n) { return f == A_IQ2T ? n / 4 + n / 16 + n / 128 : f == A_F16 || f == A_BF16 ? n * 2 : n / 2 + n / 16 + any_third(f, n) + n / 32 * any_more(f); }
+#elif defined(MORE)
 DEV i64 any_size(int f, i64 n) { return f == A_F16 || f == A_BF16 ? n * 2 : n / 2 + n / 16 + any_third(f, n) + n / 32 * any_more(f); }
 #else
 DEV i64 any_size(int f, i64 n) { return f == A_F16 || f == A_BF16 ? n * 2 : n / 2 + n / 16 + n / 64 + n / 32 * any_more(f); }
@@ -144,6 +154,9 @@ template <bool WIDE = false, class Run> DEV void any_pick(int f, Run run) {
         if (f == A_F16) { run(AnyF<A_F16>{}); return; }
         if (f == A_BF16) { run(AnyF<A_BF16>{}); return; }
     }
+#ifdef TIGHT
+    if constexpr (!WIDE) { if (f == A_IQ2T) { run(AnyF<A_IQ2T>{}); return; } } // the others are no expert's
+#endif
     switch (f) {
         ANY_ONE(A_Q40) ANY_ONE(A_Q50) ANY_ONE(A_Q80) ANY_ONE(A_Q2K) ANY_ONE(A_Q3K) ANY_ONE(A_Q5K) ANY_ONE(A_Q6K) ANY_ONE(A_IQ3S) ANY_ONE(A_IQ4XS)
 #ifdef MORE
@@ -163,9 +176,31 @@ DEV constexpr int any_extra(int f) { return f == A_Q5K || f == A_Q50 || f == A_Q
 #else
 DEV constexpr int any_extra(int f) { return f == A_Q5K || f == A_Q50 ? 4 : f == A_Q6K ? 8 : f == A_Q80 ? 16 : 0; } // any_more as a constant
 #endif
+// The first 16 bytes of block `at` of a matrix of n weights. Tight: four entries of the codebook, 2 bits per weight, and the signs.
+template <int F> DEV u32x4 any_low(const u8* w, i64 n, i64 at) {
+#ifdef TIGHT
+    if constexpr (any_tight(F)) {
+        const u32x2 v = ((const u32x2*)w)[at];
+        const u32 high = ((const u16*)(w + n / 4))[at];
+        u32 e[4];
+#pragma unroll
+        for (int l = 0; l < 4; ++l) e[l] = GRID2[768u + ((v.x >> l * 8 & 255u) | (high << (8 - 2 * l) & 0x300u))];
+        return {e[0] | e[1] << 16, e[2] | e[3] << 16, v.y, 0};
+    } else
+#endif
+    return ((const u32x4*)w)[at];
+}
+// The two f16 of 256 weights, or the one.
+template <int F> DEV f16x2 any_two(const u8* sup, i64 at) {
+    if constexpr (any_tight(F)) return {((const f16*)sup)[at], (f16)0};
+    else return ((const f16x2*)sup)[at];
+}
 // Word i of the 32 weights' q, weights 4i .. 4i + 3. With Q8_0 a byte is the weight itself, signed.
 template <int F> DEV u32 any_q(const u32x4& low, const u32x4& up, int i) {
-    if constexpr (any_looks(F)) return any_look(F, (i > 3 ? low[i & 3] >> 4 : low[i & 3]) & 0x0F0F0F0Fu);
+    if constexpr (any_tight(F)) {
+        const u32 e = low[i >> 2] >> (i & 3) * 8 & 255u, minus = ((low.z >> i * 4 & 15u) * 0x00204081u) & 0x01010101u;
+        return __builtin_amdgcn_perm(0x44556778u, 0xBCAB9988u, ((e | e << 6 | e << 12 | e << 18) & 0x03030303u) | minus << 2);
+    } else if constexpr (any_looks(F)) return any_look(F, (i > 3 ? low[i & 3] >> 4 : low[i & 3]) & 0x0F0F0F0Fu);
     else return kq_codes<any_bits(F)>(low[i & 3], F == A_Q80 ? up[i & 3] : up.x, up.y, i & 3, i > 3);
 }
 DEV constexpr bool any_wide(int f) { return f == A_F16 || f == A_BF16; }
@@ -177,7 +212,8 @@ template <int F> DEV u32x4 any_ext(const u8* p) {
 }
 // The two bytes per block that scale it, and in the upper half the f16 that is added, if the format has one.
 template <int F> DEV u32 any_sc(const u8* sc, const u8* sup, i64 at) {
-    if constexpr (any_adds(F)) return (u32)((const u16*)sc)[at] | (u32)((const u16*)sup)[at] << 16;
+    if constexpr (any_tight(F)) { const u32 s = ((const u16*)sc)[at]; return ((s >> 7 & 30u) | 1u) | ((s >> 11 & 30u) | 1u) << 8; } // as A_IQ2S has them
+    else if constexpr (any_adds(F)) return (u32)((const u16*)sc)[at] | (u32)((const u16*)sup)[at] << 16;
     else return ((const u16*)sc)[at];
 }
 template <int F> DEV KScale any_ks(u32 sc, f16x2 d) {
@@ -188,7 +224,7 @@ template <int F> DEV KScale any_ks(u32 sc, f16x2 d) {
     else if constexpr (any_adds(F)) { k.a0 = k.a1 = (f32)__builtin_bit_cast(f16, (u16)sc); k.c0 = k.c1 = -(f32)__builtin_bit_cast(f16, (u16)(sc >> 16)); }
     else if constexpr (F == A_IQ4NL) { k.a0 = k.a1 = (f32)__builtin_bit_cast(f16, (u16)sc); k.c0 = k.c1 = 128.0f * k.a0; }
     else if constexpr (F == A_IQ3XXS) { k.a0 = k.a1 = (f32)d.x * 0.25f * (f32)(sc & 255); k.c0 = k.c1 = 128.0f * k.a0; }
-    else if constexpr (F == A_IQ2S) { const f32 x = (f32)d.x * 0.125f; k.a0 = x * (f32)(sc & 255); k.a1 = x * (f32)(sc >> 8 & 255); k.c0 = 128.0f * k.a0; k.c1 = 128.0f * k.a1; }
+    else if constexpr (F == A_IQ2S || F == A_IQ2T) { const f32 x = (f32)d.x * 0.125f; k.a0 = x * (f32)(sc & 255); k.a1 = x * (f32)(sc >> 8 & 255); k.c0 = 128.0f * k.a0; k.c1 = 128.0f * k.a1; }
     else return kq_scale<F == A_Q40 ? 40 : F == A_IQ3S ? 3 : any_bits(F)>(sc, d);
     return k;
 }
@@ -196,7 +232,7 @@ template <int F> DEV KScale any_ks(u32 sc, f16x2 d) {
 // rounded on its own depends on how many tokens a kernel has, and a guessed token must get the bits it would get alone.
 template <int F> DEV f32 any_sum(const f32 (&d)[2], const f32 (&xs)[2], const KScale& k) {
     if constexpr (F == A_Q80) return (d[0] + d[1]) * k.a0;
-    else if constexpr (F == A_Q6K || F == A_Q3K || F == A_IQ2S) { constexpr f32 less = F == A_Q6K ? 32.0f : F == A_Q3K ? 4.0f : 128.0f; return __builtin_fmaf(__builtin_fmaf(-less, xs[0], d[0]), k.a0, __builtin_fmaf(-less, xs[1], d[1]) * k.a1); }
+    else if constexpr (F == A_Q6K || F == A_Q3K || F == A_IQ2S || F == A_IQ2T) { constexpr f32 less = F == A_Q6K ? 32.0f : F == A_Q3K ? 4.0f : 128.0f; return __builtin_fmaf(__builtin_fmaf(-less, xs[0], d[0]), k.a0, __builtin_fmaf(-less, xs[1], d[1]) * k.a1); }
     else if constexpr (F == A_Q2K) return __builtin_fmaf(d[0], k.a0, d[1] * k.a1) - __builtin_fmaf(xs[0], k.c0, xs[1] * k.c1);
     else return __builtin_fmaf(d[0] + d[1], k.a0, -((xs[0] + xs[1]) * k.c0));
 }
@@ -219,6 +255,29 @@ template <int F> DEV void any_fill(const u32x4& low, const u32x4& up, u32 sc, f1
         d[i] = (f16)((f32)x.x * a + o); d[i + 1] = (f16)((f32)x.y * a + o); d[i + 2] = (f16)((f32)y.x * a + o); d[i + 3] = (f16)((f32)y.y * a + o);
     }
 }
+// Half a block: the words 2 half and 2 half + 1 of `low` (and of `up`), both halves of the 32 weights. e[0]: the first 16 weights'
+// 8 half .. 8 half + 7, e[1]: the same of the second 16. The numbers are the same as any_fill's.
+template <int F> DEV u32 any_q2(const u32x2& low, const u32x2& up, int q, int h, int half) {
+    const u32 lw = low[q];
+    if constexpr (any_looks(F)) return any_look(F, (h ? lw >> 4 : lw) & 0x0F0F0F0Fu);
+    else return kq_codes<any_bits(F)>(lw, F == A_Q80 ? up[q] : up.x, up.y, 2 * half + q, h);
+}
+template <int F> DEV void any_fill_half(const u32x2& low, const u32x2& up, u32 sc, f16x2 sup, int half, f16x8 (&e)[2]) {
+    const KScale k = any_ks<F>(sc, sup);
+    const f32 c0 = -(k.c0 + 1024.0f * k.a0), c1 = -(k.c1 + 1024.0f * k.a1);
+#pragma unroll
+    for (int h = 0; h < 2; ++h)
+#pragma unroll
+        for (int q = 0; q < 2; ++q) {
+            u32 c = any_q2<F>(low, up, q, h, half);
+            if constexpr (F == A_Q80) c ^= 0x80808080u;        // weight + 128
+            const f16x2 x = __builtin_bit_cast(f16x2, __builtin_amdgcn_perm(0x64646464u, c, 0x04010400u)), y = __builtin_bit_cast(f16x2, __builtin_amdgcn_perm(0x64646464u, c, 0x04030402u));
+            const f32 a = h ? k.a1 : k.a0, o = h ? c1 : c0;
+            f16x8& d = e[h];
+            const int at = q * 4;
+            d[at] = (f16)((f32)x.x * a + o); d[at + 1] = (f16)((f32)x.y * a + o); d[at + 2] = (f16)((f32)y.x * a + o); d[at + 3] = (f16)((f32)y.y * a + o);
+        }
+}
 struct AnyM { const u8* w; int f; };
 // Rows of the tile with row r, in a matrix of `rows`: the last one may have fewer than 256.
 #ifndef MORE
@@ -229,12 +288,15 @@ DEV constexpr int any_tile(i64 rows, i64 r) { return rows % 256 == 0 || rows - (
 // Which rows a tile of `gemm` takes: rows r0 + r of the matrix a, which has `rows` rows of K columns. With TWO every 64 rows of the tile
 // are 32 of a's and the same 32 of b's. TILES: the matrices lie in the experts' tiles, else row after row.
 template <bool TWO, bool TILES> struct AnyRows {
+#ifdef ANY_WIDE
+    static constexpr bool wide = true;                     // Gemma's experts may have 16 bits too
+#else
     static constexpr bool wide = !TILES;                   // an expert that comes and goes never has 16 bits
+#endif
     AnyM a, b; i64 rows; int K, r0;
     __attribute__((device, always_inline)) int f(int r) const { return TWO && (r >> 5 & 1) ? b.f : a.f; } // the same for all of a wave
     template <int F> __attribute__((device, always_inline)) void fill(int r, int c, f16x8 (&e)[4]) const {
-        const i64 row = r0 + (TWO ? (r >> 6) * 32 + (r & 31) : r), n = rows * K;
-        if (!TILES && row >= rows) return;
+        const i64 at_most = TILES ? 1ll << 40 : rows - 1, want = r0 + (TWO ? (r >> 6) * 32 + (r & 31) : r), row = want < at_most ? want : at_most, n = rows * K; // see `there` in gemm.h
         const u8* w = TWO && (r >> 5 & 1) ? b.w : a.w;
         const i64 at = (TILES ? (row >> 8) * 256 * K + (c >> 6) * any_tile(rows, row) * 64 + (row & 255) * 64 + (c & 63) : row * K + c) >> 5;
         if constexpr (any_wide(F)) {
@@ -249,11 +311,38 @@ template <bool TWO, bool TILES> struct AnyRows {
             }
             return;
         } else {
+        const u8* sc = w + any_sc_at<F>(n); const u8* sup = sc + n / 16; const u8* ext = sup + any_third(F, n);
+        const u32x4 low = any_low<F>(w, n, at);
+        const u32 s = any_sc<F>(sc, sup, at);
+        const f16x2 d = any_two<F>(sup, row * (K / 256) + (c >> 8));
+        any_fill<F>(low, any_ext<F>(ext + at * any_extra(F)), s, d, e);
+        }
+    }
+    // The same for 16 of the 32 weights: `half` 0: the words 0, 1 (columns 8 half .. + 7 of each 16), 1: the words 2, 3.
+    template <int F> __attribute__((device, always_inline)) void fill_half(int r, int c, int half, f16x8 (&e)[2]) const {
+        const i64 at_most = TILES ? 1ll << 40 : rows - 1, want = r0 + (TWO ? (r >> 6) * 32 + (r & 31) : r), row = want < at_most ? want : at_most, n = rows * K; // see `there` in gemm.h
+        const u8* w = TWO && (r >> 5 & 1) ? b.w : a.w;
+        const i64 at = (TILES ? (row >> 8) * 256 * K + (c >> 6) * any_tile(rows, row) * 64 + (row & 255) * 64 + (c & 63) : row * K + c) >> 5;
+        if constexpr (any_wide(F)) {
+            const u32x4* p = (const u32x4*)w + at * 4;
+#pragma unroll
+            for (int i = 0; i < 2; ++i) {
+                const u32x4 v = p[half + i * 2];
+                if constexpr (F == A_F16) e[i] = __builtin_bit_cast(f16x8, v);
+                else
+#pragma unroll
+                    for (int j = 0; j < 4; ++j) { e[i][j * 2] = (f16)as_f32(v[j] << 16); e[i][j * 2 + 1] = (f16)as_f32(v[j] & 0xFFFF0000u); }
+            }
+            return;
+        } else {
         const u8* sc = w + n / 2; const u8* sup = sc + n / 16; const u8* ext = sup + any_third(F, n);
-        const u32x4 low = ((const u32x4*)w)[at];
+        const u32x2 lv = ((const u32x2*)w)[at * 2 + half];
+        u32x2 uv;
+        if constexpr (any_extra(F) == 16) uv = ((const u32x2*)(ext + at * 16))[half];
+        else { const u32x4 u = any_ext<F>(ext + at * any_extra(F)); uv = {u.x, u.y}; }
         const u32 s = any_sc<F>(sc, sup, at);
         const f16x2 d = ((const f16x2*)sup)[row * (K / 256) + (c >> 8)];
-        any_fill<F>(low, any_ext<F>(ext + at * any_extra(F)), s, d, e);
+        any_fill_half<F>(lv, uv, s, d, half, e);
         }
     }
 };
@@ -262,7 +351,7 @@ template <bool TWO, bool TILES> struct AnyRows {
 // Tiles of 256 rows x 64 columns: 64 rows, one token. A wave reads whole pieces of its tiles, NW waves share the K columns. ROWS blocks
 // of 16 rows from row r0 on: all of a's, or with TWO the first half a's and the others the same rows of b. Both have N weights.
 template <int F, int R0, int C, i64 N> DEV void any_more_of(const u8* w, int at, u32x4 (&up)[4], u32 (&sc)[4]) {
-    const u8* s = w + N / 2; const u8* ext = s + N / 16 + any_third(F, N);
+    const u8* s = w + any_sc_at<F>(N); const u8* ext = s + N / 16 + any_third(F, N);
 #pragma unroll
     for (int r = 0; r < C; ++r) { sc[R0 + r] = any_sc<F>(s, s + N / 16, at + r * 32); up[R0 + r] = any_ext<F>(ext + (i64)(at + r * 32) * any_extra(F)); }
 }
@@ -286,14 +375,20 @@ template <int FA, int FB, int K, int NW, i64 N, int ROWS, bool TWO> DEV void til
     const int tile = (r0 >> 8) * 256 * K + (r0 & 255) * 64, high = (int)any_tile(N / K, r0);
     f16x2 sup[4]; f32 acc[4] = {0, 0, 0, 0};
 #pragma unroll
-    for (int r = 0; r < ROWS; ++r) sup[r] = ((const f16x2*)((r < PER ? a : b) + N / 2 + N / 16))[(r0 + r % PER * 16 + row) * (K / 256) + (wave * STEPS * 64 >> 8)];
+    for (int r = 0; r < ROWS; ++r)
+        if constexpr (any_tight(FA) || any_tight(FB)) {
+            const int s = (r0 + r % PER * 16 + row) * (K / 256) + (wave * STEPS * 64 >> 8);
+            sup[r] = r < PER ? any_two<FA>(a + any_sc_at<FA>(N) + N / 16, s) : any_two<FB>(b + any_sc_at<FB>(N) + N / 16, s);
+        } else sup[r] = ((const f16x2*)((r < PER ? a : b) + N / 2 + N / 16))[(r0 + r % PER * 16 + row) * (K / 256) + (wave * STEPS * 64 >> 8)];
 #pragma unroll 1
     for (int st = wave * STEPS; st < (wave + 1) * STEPS; ++st) {
         const int at = (tile + st * high * 64) / 32 + row * 2 + sub;
         const f32x4* xp = (const f32x4*)(x + st * 64 + sub * 32);
         u32x4 v[4], up[4]; u32 sc[4]; f32x4 xv[8];
 #pragma unroll
-        for (int r = 0; r < ROWS; ++r) v[r] = ((const u32x4*)(r < PER ? a : b))[at + r % PER * 32];
+        for (int r = 0; r < ROWS; ++r)
+            if constexpr (any_tight(FA) || any_tight(FB)) v[r] = r < PER ? any_low<FA>(a, N, at + r % PER * 32) : any_low<FB>(b, N, at + r % PER * 32);
+            else v[r] = ((const u32x4*)(r < PER ? a : b))[at + r % PER * 32];
         any_more_of<FA, 0, PER, N>(a, at, up, sc);
         if constexpr (TWO) any_more_of<FB, PER, PER, N>(b, at, up, sc);
 #pragma unroll
@@ -307,6 +402,32 @@ template <int FA, int FB, int K, int NW, i64 N, int ROWS, bool TWO> DEV void til
 #pragma unroll
     for (int r = 0; r < ROWS; ++r) { const f32 v = lane_sum<2>(acc[r]); if (sub == 0) part[wave][(first + r) * 16 + row] = v; }
 }
+#ifdef ANY_WIDE
+// `tile_rows` for bf16.
+template <int K, int NW, int ROWS, bool TWO> DEV void tile_wide(const u8* a, const u8* b, i64 rows, const f32* x, int r0, int first, f32 (&part)[NW][64]) {
+    constexpr int STEPS = K / 64 / NW, PER = TWO ? ROWS / 2 : ROWS;
+    const int l = tid(), wave = l >> 5, sub = l & 1, row = (l & 31) >> 1;
+    const int tile = (r0 >> 8) * 256 * K + (r0 & 255) * 64, high = any_tile(rows, r0);
+    f32 acc[4] = {0, 0, 0, 0};
+#pragma unroll 1
+    for (int st = wave * STEPS; st < (wave + 1) * STEPS; ++st) {
+        const int at = (tile + st * high * 64) / 32 + row * 2 + sub;
+        const f32x4* xp = (const f32x4*)(x + st * 64 + sub * 32);
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const f32x4 u = xp[i * 2], v = xp[i * 2 + 1];
+#pragma unroll
+            for (int r = 0; r < ROWS; ++r) {
+                const u32x4 q = ((const u32x4*)(r < PER ? a : b))[(at + r % PER * 32) * 4 + i];
+#pragma unroll
+                for (int j = 0; j < 4; ++j) { const f32 p = j < 2 ? u[j * 2] : v[j * 2 - 4], s = j < 2 ? u[j * 2 + 1] : v[j * 2 - 3]; acc[r] = __builtin_fmaf(as_f32(q[j] << 16), p, acc[r]); acc[r] = __builtin_fmaf(as_f32(q[j] & 0xFFFF0000u), s, acc[r]); }
+            }
+        }
+    }
+#pragma unroll
+    for (int r = 0; r < ROWS; ++r) { const f32 v = lane_sum<2>(acc[r]); if (sub == 0) part[wave][(first + r) * 16 + row] = v; }
+}
+#endif
 // Gate and up of one format are read side by side, and so are the pairs below, which are all that a hundred files had. Any other pair:
 // one after the other, with the same results.
 #define ANY_PAIRS(M) M(A_Q6K, A_Q80) M(A_Q4K, A_Q6K) M(A_Q5K, A_Q80) M(A_Q4K, A_Q5K) M(A_IQ4XS, A_Q5K)
@@ -314,6 +435,10 @@ template <int FA, int FB, int K, int NW, i64 N, int ROWS, bool TWO> DEV void til
 // Then fin(sum) with the results sum(row).
 template <int K, int NW, i64 N, bool TWO, class Fin> DEV void tile_any(AnyM a, AnyM b, const f32* x, int r0, Fin fin) {
     LDS f32 part[NW][64];
+#ifdef ANY_WIDE
+    if (a.f == A_BF16) tile_wide<K, NW, 4, TWO>(a.w, b.w, N / K, x, r0, 0, part);
+    else
+#endif
     if constexpr (!TWO) any_pick(a.f, [&](auto F) { tile_rows<decltype(F)::f, decltype(F)::f, K, NW, N, 4, false>(a.w, a.w, x, r0, 0, part); });
     else if (a.f == b.f) any_pick(a.f, [&](auto F) { tile_rows<decltype(F)::f, decltype(F)::f, K, NW, N, 4, true>(a.w, b.w, x, r0, 0, part); });
     else switch (a.f | b.f << 5) {

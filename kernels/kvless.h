@@ -244,7 +244,7 @@ LESS_KERNELS(k6, KV_K6V4)
 LESS_KERNELS(q4, KV_Q4)
 
 // ---------------------------------------------------------------- the search: the f16 KV's, with the blocks' sizes from the arguments
-#define IDX_L(T) KERNEL WG(32) void d_idx_score_l_t##T(AttnArgsL a) { idx_scores<T>(a); }
+#define IDX_L(T) KERNEL WG(32) void d_idx_score_l_t##T(AttnArgsL a) { idx_scores<T>(a, 128); }
 PER_T(IDX_L)
 KERNEL WG(32) void p_idx_score_l(AttnArgsL a) { idx_score<f16>(a); }
 #define SEARCH_KERNEL(N, NAME, ARGS) KERNEL WG(N) void NAME##_l(ARGS a)

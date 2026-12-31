@@ -1,0 +1,93 @@
+# Builds the Docker image when a pull request changes the Docker files, to see that it still builds. Nothing is published, and
+# there is no graphics card here, so Pyroclast itself is not run. It uses no secrets, because it runs what the pull request contains.
+name: Docker build
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .env.example
+      - "compose*.yaml"
+      - tools/docker_env.sh
+      - tools/docker_env_test.sh
+      - build.rs
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  settings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compose accepts the files, with both kinds of network
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          COMPOSE_FILE=compose.yaml:compose.bridge.yaml BIND=0.0.0.0 docker compose config --format json > bridge.json
+          jq -e '.services.pyroclast | (has("network_mode") | not) and .ports[0].host_ip == "127.0.0.1"' bridge.json
+      - name: The script that writes .env
+        run: sh tools/docker_env_test.sh
+      - name: The health check tells ready from loading
+        run: |
+          cat > fake.py <<'EOF'
+          import http.server, sys
+          class Fake(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(int(sys.argv[1]) if self.path == "/health" else 404)
+                  self.end_headers()
+          http.server.HTTPServer(("127.0.0.1", 8083), Fake).serve_forever()
+          EOF
+          # compose prints every $ twice
+          check=$(docker compose config --format json | jq -r '.services.pyroclast.healthcheck.test[3]' | sed 's/\$\$/$/g')
+          echo "$check"
+          if bash -c "$check"; then echo "ready without a server"; exit 1; fi
+          for pair in "503 waiting" "200 ready"; do
+            python3 fake.py "${pair% *}" &
+            server=$!
+            sleep 3
+            if bash -c "$check"; then got=ready; else got=waiting; fi
+            kill "$server"
+            wait "$server" || true
+            echo "$pair: $got"
+            [ "$got" = "${pair#* }" ]
+          done
+
+  image:
+    needs: settings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Make room, the ROCm image needs more than 30 GB while it is unpacked
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the small image for one chip, as in .env.example
+        run: |
+          cp .env.example .env
+          docker compose build
+          docker image ls pyroclast:local
+          df -h /
+      - name: What can be tried without a card, as an ordinary user
+        run: |
+          docker run --rm --user 1000:1000 pyroclast:local --version
+          docker run --rm --user 1000:1000 --entrypoint python3 pyroclast:local -c 'from PIL import Image, ImageOps, features; assert all(map(features.check, ["jpg", "zlib", "webp", "libtiff"]))'
+          # bash must know /dev/tcp, which the health check uses: "refused" and not "No such file"
+          docker run --rm --user 1000:1000 --entrypoint bash pyroclast:local -c 'exec 3<>/dev/tcp/127.0.0.1/1' 2>&1 | grep refused

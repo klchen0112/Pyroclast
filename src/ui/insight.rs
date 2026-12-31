@@ -97,7 +97,8 @@ pub fn facts(f: &Facts) -> Vec<String> {
     if f.kept > 0.0 { o.push(format!("{} prompt tokens did not have to be read again, because Pyroclast remembered them from the message before ({:.0}%).", count(f.kept), 100.0 * f.kept / (f.kept + f.read))); }
     if f.energy >= 0.1 { o.push(format!("The graphics card used {:.1} Wh since this page's program was started, as much as a 10 W LED lamp in {}.", f.energy, span(f.energy * 360.0))); }
     if f.peak > 0.0 { o.push(format!("The fastest answer so far was written at {:.0} tokens per second. People read about 5.", f.peak)); }
-    if f.experts > 0 { o.push(format!("{} of the model's {} experts are on the card at a time. They swap places all the time to follow the topic.", commas(f.fit as f64), commas(f.experts as f64))); }
+    if f.experts > 0 && f.fit >= f.experts { o.push(format!("All of the model's {} experts fit on the card, so none has to come from RAM.", commas(f.experts as f64))); }
+    else if f.experts > 0 { o.push(format!("{} of the model's {} experts are on the card at a time. They swap places all the time to follow the topic.", commas(f.fit as f64), commas(f.experts as f64))); }
     if let Some(free) = f.card_free { o.push(format!("{free:.1} GiB of graphics memory are free. A game that needs more than that slows Pyroclast down.")); }
     if let Some(s) = f.step.filter(|_| f.wrote_last) { o.push(format!("Pyroclast guesses the next words and checks them all at once. In the last answer that gave {s:.1} tokens per step instead of 1.")); }
     if f.pictures { o.push("This model can look at pictures: attach one in your chat program.".into()); }

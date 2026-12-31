@@ -81,8 +81,8 @@ fn text(m: &J) -> Result<String, String> {
         Some(_) => Err("a message's content must be text or a list of parts".into()),
     }
 }
-/// The model's "reasoning strength"; 0: answer at once. A thought cannot be cut short here, so a budget in tokens (llama.cpp's page sends one:
-/// 512, 2048, 8192) only chooses the strength, and only if the request names no effort.
+/// The model's "reasoning strength"; 0: answer at once. A budget in tokens (llama.cpp's page sends one: 512, 2048, 8192) only chooses the
+/// strength, and only if the request names no effort. Without either the thoughts end in time for an answer (`answer_by` in grammar.rs).
 fn strength(body: &J) -> Result<usize, String> {
     let kw = |k: &str| body.get("chat_template_kwargs").and_then(|x| x.get(k));
     let set = body.get("reasoning_effort").or_else(|| body.get("reasoning").and_then(|r| r.get("effort"))).or_else(|| kw("reasoning_effort")).and_then(|e| e.str());
@@ -271,6 +271,12 @@ pub fn recipient(head: &str) -> Option<&str> {
     let rest = head.trim().strip_prefix("assistant")?;
     Some(rest.trim().strip_prefix("to=").unwrap_or("").split_whitespace().next().unwrap_or("user"))
 }
+/// Map a namespaced tool name ("exec.exec", "functions.exec") to the declared tool.
+fn declared(name: &str, schemas: &[(String, J)]) -> String {
+    if schemas.iter().any(|t| t.0 == name) { return name.to_string(); }
+    name.rsplit('.').find(|part| schemas.iter().any(|t| t.0 == *part)).unwrap_or(name).to_string()
+}
+
 /// The calls in a message to the tool `to`, as name and JSON arguments. `whole`: the model ended the message itself.
 pub fn calls(raw: &str, to: &str, schemas: &[(String, J)], whole: bool) -> Vec<(String, String)> {
     const OPEN: &str = "<atem:invoke name=\"";
@@ -282,6 +288,7 @@ pub fn calls(raw: &str, to: &str, schemas: &[(String, J)], whole: bool) -> Vec<(
     while let Some((_, rest)) = s.split_once(OPEN) {
         let Some((name, mut rest)) = rest.split_once("\">") else { break };
         let name = if name.is_empty() { to.to_string() } else { plain(name) };
+        let name = declared(&name, schemas);
         let schema = schemas.iter().find(|t| t.0 == name).map(|t| &t.1);
         let mut args: Vec<(String, J)> = vec![];
         while let Some(r) = rest.trim_start().strip_prefix(PARAMETER) {
@@ -316,6 +323,15 @@ mod tests {
         assert_eq!(c("<atem:function_calls>\n<atem:invoke name=\"f\">\n<atem:parameter name=\"path\">unfin", false), vec![]);
         assert_eq!(c("<atem:function_calls>\n<atem:invoke name=\"f\">\n<atem:parameter name=\"path\">x</atem:parameter>\n", false), vec![]);
         assert_eq!(c("no call", true), vec![]);
+    }
+    #[test] fn namespaced_tools_map_to_declared() {
+        let t = vec![("exec".to_string(), J::parse(r#"{"type":"object","properties":{}}"#).unwrap())];
+        let call = |raw: &str, to: &str| calls(raw, to, &t, true);
+        let exec = vec![("exec".to_string(), "{}".to_string())];
+        assert_eq!(call("<atem:invoke name=\"exec.exec\"></atem:invoke>", "exec.exec"), exec);
+        assert_eq!(call("<atem:invoke name=\"functions.exec\"></atem:invoke>", "functions.exec"), exec);
+        assert_eq!(call("<atem:invoke name=\"unknown.tool\"></atem:invoke>", "unknown.tool")[0].0, "unknown.tool");
+        assert_eq!(call("<atem:invoke name=\"\"></atem:invoke>", "exec.exec"), exec);
     }
     #[test] fn budgets_choose_the_strength() {
         for (b, want) in [("{}", 512), (r#"{"thinking_budget_tokens":-1}"#, 512), (r#"{"thinking_budget_tokens":512}"#, 8), (r#"{"reasoning_budget_tokens":2048}"#, 32),

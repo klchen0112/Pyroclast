@@ -1,0 +1,6 @@
+{"question": "review", "seed": 1, "prompt_tokens": 225776, "read": 225776, "read_tps": 4094, "written": 1200, "tps": 151.8}
+{"question": "architecture", "seed": 1, "prompt_tokens": 225774, "read": 12782, "read_tps": 3712, "written": 1200, "tps": 147.5}
+{"question": "tests", "seed": 1, "prompt_tokens": 225770, "read": 12778, "read_tps": 3724, "written": 1200, "tps": 162.0}
+{"question": "review", "seed": 2, "prompt_tokens": 225776, "read": 12784, "read_tps": 3706, "written": 1200, "tps": 156.9}
+{"question": "architecture", "seed": 2, "prompt_tokens": 225774, "read": 12782, "read_tps": 3714, "written": 1200, "tps": 143.6}
+{"question": "tests", "seed": 2, "prompt_tokens": 225770, "read": 12778, "read_tps": 3818, "written": 1200, "tps": 159.4}

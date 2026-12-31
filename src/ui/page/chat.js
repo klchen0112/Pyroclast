@@ -9,7 +9,11 @@ let chat = fresh(), talk = chat.messages;
 let writing = null, growing = null; // what stops the answer that is on its way; the answer that is still being drawn
 let chats = [], files = [];         // the list at the side; what goes with the next message
 let amended = null;                 // the earlier message that the next one replaces
+let pendingModelId = "";            // model pre-selected while stopped; starts on first prompt
 const canChat = () => state && state.engine === "ready";
+const preferredModel = () => models.find(m => m.ok && m.id === pendingModelId) || offered()[0] || null;
+const canAutoStart = () => state && (state.engine === "none" || state.engine === "crashed") && !!preferredModel();
+const canSendNow = () => canChat() || canAutoStart();
 
 // ---------------------------------------------------------------- signs on buttons
 const SIGNS = { send: "M12 19V5M5 12l7-7 7 7", halt: "M8 8h8v8H8z", clip: "M20 11.5l-8.2 8.2a5.3 5.3 0 0 1-7.5-7.5l8.6-8.6a3.5 3.5 0 0 1 5 5l-8.6 8.6a1.8 1.8 0 0 1-2.5-2.5l7.9-7.9",
@@ -24,19 +28,27 @@ function sign(name) {
 function signed(name, label, go) { const b = button("", "bare " + name, go); b.append(sign(name)); b.title = label; b.setAttribute("aria-label", label); return b; }
 for (const b of document.querySelectorAll("[data-sign]")) b.prepend(sign(b.dataset.sign));
 async function copyFrom(b, text) {
-  try { await navigator.clipboard.writeText(text); } catch (e) { return complain("The browser does not let this page copy. Mark the text and press Ctrl+C."); }
+  if (!(await copyText(text))) return complain("The browser does not let this page copy. Mark the text and press Ctrl+C.");
   b.replaceChildren(sign("did")); b.classList.add("done");
   setTimeout(() => { b.replaceChildren(sign("copy")); b.classList.remove("done"); }, 1500);
 }
 
 // ---------------------------------------------------------------- what the page shows around the messages
 function drawChatState() {
-  const ready = canChat();
-  $("send").disabled = !ready || !$("text").value.trim() && !files.length;
+  const ready = canChat(), sendable = canSendNow();
+  $("send").disabled = !sendable || !$("text").value.trim() && !files.length;
   show($("send"), !writing); show($("halt"), !!writing);
-  $("attach").disabled = !ready;
-  $("room").classList.toggle("closed", !ready || !!writing); // nothing can be asked: no retrying and changing either
-  put($("keys"), writing && growing && growing.home !== chat ? "Still writing in another chat" : "Enter sends, Shift+Enter makes a new line");
+  $("attach").disabled = !sendable;
+  if ($("plus-btn")) $("plus-btn").disabled = false;
+  if ($("menu-attach")) $("menu-attach").disabled = !sendable;
+  if ($("chat-title")) put($("chat-title"), chat && chat.title ? chat.title : "New chat");
+  $("room").classList.toggle("closed", !sendable || !!writing); // nothing can be asked: no retrying and changing either
+  $("room").classList.toggle("empty", !talk.length && (ready || canAutoStart() || (state && state.engine === "none" && !models.some(m => m.ok))));
+  if ($("chat-ctx")) {
+    const showCtx = !!(state && state.engine === "ready" && state.ctx > 0 && state.chat > 0 && talk.length > 0);
+    show($("chat-ctx"), showCtx);
+  }
+  if (typeof syncComposerMenus === "function") syncComposerMenus();
   drawChats(); drawNeed(); drawWelcome();
 }
 const stageNow = () => `${state.stage || "Starting"}, ${time(state.since || 0)}`;
@@ -48,7 +60,7 @@ function offered() {
 const startIt = (m, cls) => button("Start", cls, e => act(e.target, () => post("/api/start", { id: m.id })));
 /// A chat is open, but there is no model to go on with it.
 function drawNeed() {
-  const at = $("need"), on = state && talk.length > 0 && !canChat(), m = on && offered()[0], key = on ? `${state.engine} ${m && m.id}` : "";
+  const at = $("need"), on = state && talk.length > 0 && !canChat() && !(writing && growing && growing.starting), m = on && offered()[0], key = on ? `${state.engine} ${m && m.id}` : "";
   if (at.dataset.key !== key) {
     at.dataset.key = key; show(at, !!on);
     if (on) at.replaceChildren(el("span"), ...(state.engine === "loading" ? [] : [m ? startIt(m, "small") : null].filter(x => x)));
@@ -57,25 +69,44 @@ function drawNeed() {
 }
 /// An empty chat: a few beginnings if a model is there, else the models to choose from.
 function drawWelcome() {
-  const at = $("talk");
-  if (talk.length || !state) return;
-  const how = state.engine, list = how === "none" || how === "crashed" ? offered() : [];
-  const key = JSON.stringify([how, how === "ready" && [nameNow(), state.pictures, onWeb()], list.map(m => [m.id, m.wrote]), scanning]);
+  const at = $("talk"), starters = $("starters");
+  if (talk.length || !state) { if (starters) show(starters, false); return; }
+  const how = state.engine, list = how === "none" || how === "crashed" ? offered() : [], pref = preferredModel();
+  const key = JSON.stringify([how, how === "ready" ? [nameNow(), state.pictures, onWeb()] : pref ? [pref.id, pref.title, pref.pictures] : null, scanning]);
   if (at.dataset.key !== key || !at.querySelector(".welcome")) {
     at.dataset.key = key;
-    const begin = (head, text, go) => { const b = button("", "begin", go); b.append(el("strong", "", head), el("span", "dim", text)); return b; };
+    const chip = (label, go) => button(label, "starter", go);
     const write = t => () => { $("text").value = t; grown(); $("text").focus(); $("text").setSelectionRange(t.length, t.length); };
     const box = el("div", "welcome");
-    if (how === "ready") box.append(el("h2", "", "What would you like to know?"), el("p", "dim", onWeb() ? `${nameNow()} runs on this PC. With Web on, it visits web pages, and the words it searches for go to DuckDuckGo. The chat itself stays here.` : `${nameNow()} runs on this PC. Nothing you write here leaves it.`), el("div", "begins",
-      begin("Write a program", "Describe what it should do", write("Write a small program that ")), begin("Explain something", "In simple words", write("Explain in simple words how ")),
-      begin("Ask about a file", "Code, notes or a table", () => $("pick").click()), state.pictures ? begin("Describe a picture", "Or ask what is on it", () => $("pick").click()) : begin("Improve a text", "And say what was changed", write("Improve this text and say what you changed:\n\n"))));
-    else if (how === "loading") box.append(el("h2", "", "The model is loading"), el("p", "dim stage"), el("div", "bar busy", el("i")));
-    else box.append(...[el("h2", "", how === "crashed" ? "The model has stopped with an error" : "Start a model to chat"), how === "crashed" ? el("p", "bad", state.why) : null,
-      ...list.slice(0, 3).map(m => el("div", "pickone", el("div", "", el("strong", "", title(m)), el("span", "dim", [size(m.bytes), m.pictures ? "sees pictures" : null, m.wrote ? `last wrote ${speed(m.wrote)} tokens/s` : null].filter(x => x).join("  ·  "))), startIt(m, "main"))),
-      (() => { const a = el("a", "", list.length ? "All models" : scanning ? "Looking for models ..." : "Get a model"); a.href = list.length || scanning ? "#models" : "#get"; return el("p", "", a); })()].filter(x => x));
+    if (how === "ready" || ((how === "none" || how === "crashed") && pref)) {
+      const sub = how === "ready"
+        ? (onWeb() ? `${nameNow()} runs locally, web searches go to DuckDuckGo` : `${nameNow()} runs locally, nothing leaves this PC`)
+        : `${title(pref)} will start automatically when you send a message`;
+      box.append(el("h2", "", "What would you like to know?"), el("p", "dim", sub));
+      if (how === "crashed" && state.why) box.append(el("p", "bad", state.why));
+      if (starters) {
+        const pics = how === "ready" ? state.pictures : pref.pictures;
+        starters.replaceChildren(
+          chip("Write code", write("Write a small program that ")),
+          chip("Explain a concept", write("Explain in simple words how ")),
+          chip("Ask about a file", () => $("pick").click()),
+          pics ? chip("Describe an image", () => $("pick").click()) : chip("Improve a text", write("Improve this text and say what you changed:\n\n"))
+        );
+        show(starters, true);
+      }
+    } else if (how === "loading") {
+      if (starters) show(starters, false);
+      box.append(el("h2", "", "The model is loading"), el("p", "dim stage"), el("div", "bar busy", el("i")));
+    } else {
+      if (starters) show(starters, false);
+      const a = el("a", "", scanning ? "Looking for models…" : "Get models");
+      a.href = scanning ? "#models" : "#get";
+      box.append(el("h2", "", scanning ? "Looking for models…" : "No local model yet"), el("p", "dim", "Download one to start chatting."), el("p", "", a));
+    }
     at.replaceChildren(box);
   }
   if (how === "loading") put(at.querySelector(".stage"), stageNow());
+  if (starters) show(starters, how === "ready" || ((how === "none" || how === "crashed") && !!pref));
 }
 
 // ---------------------------------------------------------------- earlier chats
@@ -94,17 +125,17 @@ function drawChats() {
       setTimeout(() => { away.classList.remove("sure"); put(away, "×"); }, 3000);
     });
     away.setAttribute("aria-label", "Delete this chat");
-    return el("div", "past", el("span", "busy"), open, away);
+    return el("div", "past", open, el("span", "busy-tag", "writing"), away);
   }, (e, [id, c]) => {
     if (!c) return;
     e.classList.toggle("here", id === chat.id);
-    show(e.children[0], !!growing && growing.home.id === id);
-    put(e.children[1], c.title); e.children[1].title = c.title;
+    show(e.children[1], !!growing && growing.home.id === id);
+    put(e.children[0], c.title); e.children[0].title = c.title;
   });
   show($("earlier"), chats.length > 0); show($("seek"), chats.length > 7 || words.length > 0); show($("none-found"), words.length > 0 && !list.length);
 }
 $("seek").oninput = drawChats;
-const KEPT = ["role", "content", "files", "steps", "reasoning_content", "thought", "numbers", "error"];
+const KEPT = ["role", "content", "files", "steps", "reasoning_content", "thought", "thoughts", "numbers", "error"];
 async function saveChat(c) {
   if (c.gone || !c.messages.length) return;
   const now = Date.now() / 1000, first = c.messages[0];
@@ -130,7 +161,7 @@ async function openChat(id) {
   try {
     const list = await post("/api/chats/open", { id }), known = chats.find(c => c.id === id);
     const text = x => typeof x === "string" ? x : "";
-    showChat({ id, title: known ? known.title : "", messages: list.filter(m => m && (m.role === "user" || m.role === "assistant")).map(m => ({ role: m.role, content: text(m.content), files: Array.isArray(m.files) ? m.files.filter(f => f && typeof f.data === "string" && typeof f.name === "string") : [], steps: savedSteps(m.steps), reasoning_content: text(m.reasoning_content), thought: +m.thought || 0, numbers: text(m.numbers), error: text(m.error), done: true })) });
+    showChat({ id, title: known ? known.title : "", messages: list.filter(m => m && (m.role === "user" || m.role === "assistant")).map(m => ({ role: m.role, content: text(m.content), files: Array.isArray(m.files) ? m.files.filter(f => f && typeof f.data === "string" && typeof f.name === "string") : [], steps: savedSteps(m.steps), reasoning_content: text(m.reasoning_content), thought: +m.thought || 0, thoughts: +m.thoughts || 0, numbers: text(m.numbers), error: text(m.error), done: true })) });
   } catch (e) { complain(e instanceof TypeError ? GONE : e.message); loadChats(); }
 }
 async function dropChat(id) {
@@ -195,6 +226,7 @@ function drawFiles() {
     return el("li", "file", ...chip(f), away);
   }));
   show($("files"), files.length > 0);
+  if ($("attachments-row")) show($("attachments-row"), files.length > 0 || (typeof onWeb === "function" && onWeb()));
   drawChatState();
 }
 $("attach").onclick = () => $("pick").click();
@@ -229,7 +261,13 @@ function forModel(m) {
 
 // ---------------------------------------------------------------- the internet
 const onWeb = () => $("web").getAttribute("aria-pressed") === "true";
-function setWeb(on) { $("web").setAttribute("aria-pressed", `${on}`); try { localStorage.setItem("web", on ? "on" : ""); } catch (e) { /* only for now, then */ } }
+function setWeb(on) {
+  $("web").setAttribute("aria-pressed", `${on}`);
+  if ($("menu-web")) $("menu-web").setAttribute("aria-checked", `${on}`);
+  if ($("web-chip")) show($("web-chip"), on);
+  if ($("attachments-row")) show($("attachments-row"), on || files.length > 0);
+  try { localStorage.setItem("web", on ? "on" : ""); } catch (e) { /* only for now, then */ }
+}
 $("web").onclick = () => { setWeb(!onWeb()); drawWelcome(); $("text").focus(); };
 try { setWeb(localStorage.getItem("web") === "on"); } catch (e) { /* no memory: off */ }
 const LOOKUPS = 10; // for one answer
@@ -281,7 +319,7 @@ function drawLooked(at, m) {
   const key = JSON.stringify((m.steps || []).map(s => [s.content, s.calls.map(c => [c.what, c.came, c.bad])]));
   if (at.dataset.key === key) return;
   at.dataset.key = key;
-  const open = [...at.querySelectorAll("details")].map(d => d.open);
+  const opened = [...at.querySelectorAll("details")].map(d => d.open);
   let n = 0;
   at.replaceChildren(...(m.steps || []).flatMap(s => [s.content.trim() ? el("p", "", s.content.trim()) : null, ...s.calls.map(c => {
     const line = [sign(c.name === "web_search" ? "seek" : "page"), el("span", "what", `${c.name === "web_search" ? "Searched for" : c.bad ? "Could not open" : "Opened"} ${readableAddress(c.what) || "nothing"}`), c.bad ? el("span", "bad", c.bad) : el("span", "came", c.came || "")];
@@ -289,7 +327,7 @@ function drawLooked(at, m) {
     const links = (c.links || []).filter(l => /^https?:\/\//i.test(l.url));
     if (!links.length) return el("div", `plain${c.came || c.bad ? "" : " now"}`, ...line);
     const d = el("details", "", el("summary", "", ...line), el("ul", "", ...links.map(l => { const x = el("a", "", l.title || l.url); x.href = l.url; x.target = "_blank"; x.rel = "noopener noreferrer"; x.title = l.url; return el("li", "", x); })));
-    d.open = !!open[n]; n++;
+    d.open = !!opened[n]; n++;
     return d;
   })]).filter(x => x));
 }
@@ -416,21 +454,35 @@ function drawSaid(m, now) {
       m.box = el("div", "said user", given.length ? el("div", "given", ...given) : null, m.content ? el("div", "bubble", m.content) : null, el("div", "foot", signed("again", "Answer this", () => retry(m)), signed("amend", "Change this message and ask again", () => amend(m)), m.content ? copy : null));
       $("talk").append(m.box); return;
     }
-    m.box = el("div", "said", el("details", "", el("summary"), el("div", "thoughts")), el("div", "looked"), el("div", "text"), el("p", "embers", el("i"), el("i"), el("i"), el("span"), el("span", "far")), el("div", "foot", el("span", "numbers"), copy, signed("again", "Try again", () => retry(m))));
+    const trace = el("details", "trace", el("summary", "", el("span", "trace-title"), el("span", "trace-chevron")), el("div", "thoughts"));
+    trace.firstChild.addEventListener("click", () => { m.traceTouched = true; });
+    m.box = el("div", "said", trace, el("div", "looked"), el("div", "text"), el("p", "bad"), el("p", "embers", el("span", "trace-title"), el("span", "far")), el("div", "foot", el("span", "numbers"), copy, signed("again", "Try again", () => retry(m))));
     $("talk").append(m.box);
   }
-  const [thoughts, looked, text, embers, foot] = m.box.children, all = [...(m.steps || []).map(s => s.thoughts), m.reasoning_content].filter(x => x && x.trim()).join("\n\n"), numbers = foot.firstChild, begun = m.done ? m.content : m.shown > 0;
+  const [thoughts, looked, text, error, embers, foot] = m.box.children, all = [...(m.steps || []).map(s => s.thoughts), m.reasoning_content].filter(x => x && x.trim()).join("\n\n"), numbers = foot.firstChild, begun = m.done ? m.content : m.shown > 0;
+  show(error, !!m.error); put(error, m.error || "");
   const thinks = !m.done && !m.content && !!m.reasoning_content;
   show(thoughts, !!all);
   thoughts.classList.toggle("now", thinks);
-  put(thoughts.firstChild, thinks ? "Thinking" : m.thought ? `Thought for ${time(m.thought / 1000)}` : "Thoughts");
+  // Match shadcn Reasoning: auto-open while thinking, auto-close when done (unless user toggled it).
+  if (!m.traceTouched) {
+    if (thinks && !thoughts.open) thoughts.open = true;
+    else if (!thinks && m.wasThinking && thoughts.open) thoughts.open = false;
+  }
+  m.wasThinking = thinks;
+  const tSummary = thoughts.firstChild;
+  if (tSummary && tSummary.children.length >= 2) {
+    // the speed now is that of all agents together, so it stands here only if this chat is alone
+    const alone = state && state.engine === "ready" && state.doing === "writing" && state.active === 1 && state.speed > 0;
+    const much = m.thoughts > 0 && m.thought > 0 ? `, ${num(m.thoughts)} tokens at ${speed(m.thoughts / m.thought * 1000)}/s` : "";
+    put(tSummary.children[0], thinks ? `Thinking${alone ? `, ${speed(state.speed)} tokens/s` : ""}` : m.thought ? `Thought for ${time(m.thought / 1000)}${much}` : "Thoughts");
+  }
   if (thoughts.open || m.done) put(thoughts.lastChild, all.trim());
   show(looked, !!m.steps); if (m.steps) drawLooked(looked, m);
   drawText(m, text, now);
-  if (m.error && !m.box.querySelector(".text + .bad")) text.after(el("p", "bad", m.error));
   show(embers, !m.done && !begun && !m.reasoning_content && !m.looks);
   const reads = !m.done && isLong(m.reads) ? m.reads : null;
-  put(embers.children[3], reads ? "Reading" : "");
+  put(embers.children[0], m.starting ? m.starting : reads ? "Reading prompt" : "Thinking");
   show(embers.lastChild, !!reads); if (reads) drawFar(embers.lastChild, reads);
   m.box.classList.toggle("growing", !m.done);
   put(numbers, m.done ? m.numbers : begun && state && state.slots < 2 && state.speed > 0 ? `${speed(state.speed)} tokens/s` : "");
@@ -541,7 +593,7 @@ function retry(m) {
 function amend(m) {
   if (m && !idle()) return;
   if (amended && amended.box) amended.box.classList.remove("amended");
-  $("text").value = m ? m.content : ""; files = m ? [...m.files || []] : [];
+  $("text").value = m ? m.content : ""; files = m ? [...(m.files || [])] : [];
   amended = m;
   if (m) m.box.classList.add("amended");
   show($("amending"), !!m); drawFiles(); grown(); $("text").focus();
@@ -562,6 +614,8 @@ function drawIf(a) { if (a.home === chat && a.box) drawSaid(a, performance.now()
 async function answer() {
   const a = { role: "assistant", content: "", reasoning_content: "", numbers: "", shown: 0, born: [], cold: 0, home: chat, kept: performance.now() }, stop = writing = new AbortController();
   const before = talk.filter(m => m.content || m.files && m.files.length || m.steps), looks = onWeb(), effort = $("effort").value;
+  const tuned = tuning(), sysText = tuned.prompt.trim();
+  const sysParts = [looks ? webRules() : "", sysText].filter(x => x);
   const sum = { read: 0, readMs: 0, wrote: 0, wroteMs: 0 };
   talk.push(a);
   if (growing) { growing.done = true; drawSaid(growing, performance.now()); }
@@ -569,8 +623,10 @@ async function answer() {
   drawSaid(a, performance.now()); drawChatState(); saveChat(chat);
   /// One turn of the model; the calls it ends with.
   const turn = async () => {
-    const body = { stream: true, return_progress: true, messages: [...(looks ? [{ role: "system", content: webRules() }] : []), ...before.flatMap(forModel), ...(a.steps ? forModel(a) : [])] }, calls = [];
+    const body = { stream: true, return_progress: true, messages: [...(sysParts.length ? [{ role: "system", content: sysParts.join("\n\n") }] : []), ...before.flatMap(forModel), ...(a.steps ? forModel(a) : [])] }, calls = [];
     if (effort) body.reasoning_effort = effort;
+    if (tuned.temperature !== "") body.temperature = Number(tuned.temperature);
+    if (tuned.topP !== "") body.top_p = Number(tuned.topP);
     if (looks) body.tools = TOOLS;
     let began = 0;
     const thought = () => { if (began) { a.thought = (a.thought || 0) + performance.now() - began; began = 0; } };
@@ -601,8 +657,9 @@ async function answer() {
           }
         }
         const t = j.timings, long = t ? (t.cache_n || 0) + t.prompt_n + t.predicted_n : 0;
+        if (t && t.thought_n) a.thoughts = (a.thoughts || 0) + t.thought_n;
         if (t) { sum.read += t.prompt_n; sum.readMs += t.prompt_ms; sum.wrote += t.predicted_n; sum.wroteMs += t.predicted_ms; }
-        if (t && t.predicted_n) a.numbers = `read ${num(sum.read)} tokens${sum.read >= 20 && sum.readMs > 0 ? ` at ${speed(sum.read / sum.readMs * 1000)}/s` : ""}  ·  wrote ${num(sum.wrote)} at ${speed(sum.wroteMs > 0 ? sum.wrote / sum.wroteMs * 1000 : t.predicted_per_second)}/s${state && state.ctx ? `  ·  chat ${count(long)} of ${count(state.ctx)}` : ""}`;
+        if (t && t.predicted_n) a.numbers = `read ${num(sum.read)} tokens${sum.read >= 20 && sum.readMs > 0 ? ` at ${speed(sum.read / sum.readMs * 1000)}/s` : ""}, wrote ${num(sum.wrote)} at ${speed(sum.wroteMs > 0 ? sum.wrote / sum.wroteMs * 1000 : t.predicted_per_second)}/s${state && state.ctx ? `, chat ${count(long)} of ${count(state.ctx)}` : ""}`;
       }
     }
     thought();
@@ -610,6 +667,30 @@ async function answer() {
     return calls.filter(c => c && c.name);
   };
   try {
+    if (!canChat()) {
+      const target = preferredModel();
+      if (!target) throw new Error("No local model is ready to start.");
+      a.starting = `Starting ${title(target)}`;
+      drawIf(a);
+      if (state.engine !== "loading") await post("/api/start", { id: target.id });
+      const wait = ms => new Promise((res, rej) => {
+        const t = setTimeout(res, ms);
+        stop.signal.addEventListener("abort", () => { clearTimeout(t); rej(Object.assign(new Error("aborted"), { name: "AbortError" })); }, { once: true });
+      });
+      while (!canChat()) {
+        if (stop.signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        await look();
+        if (state && state.engine === "crashed") throw new Error(state.why || "The model stopped with an error while starting.");
+        if (state && state.engine === "loading") {
+          const st = state.stage && !/^starting$/i.test(state.stage.trim()) ? `: ${state.stage}` : "…";
+          a.starting = `Starting ${title(target)}${st}`;
+          drawIf(a);
+        }
+        if (!canChat()) await wait(700);
+      }
+      a.starting = "";
+      drawIf(a);
+    }
     for (let done = 0, extra = 0; ;) {
       const calls = await turn();
       if (!calls.length) break;
@@ -623,8 +704,8 @@ async function answer() {
       saveChat(a.home);
     }
   } catch (e) {
-    a.looks = false;
-    if (e.name === "AbortError") { a.numbers = a.numbers ? `${a.numbers}  ·  stopped` : "stopped"; a.shown = a.content.length; }
+    a.looks = false; a.starting = "";
+    if (e.name === "AbortError") { a.numbers = a.numbers ? `${a.numbers}, stopped` : "stopped"; a.shown = a.content.length; }
     else a.error = e instanceof TypeError ? "The answer ended early. The Status page says whether the model is still running." : e.message;
   }
   a.ended = true; // `flow` shows the rest and finishes it
@@ -632,12 +713,12 @@ async function answer() {
   drawChatState();
 }
 /// The box grows with its text, up to a third of the window.
-function grown() { const t = $("text"); t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight, innerHeight / 3)}px`; $("send").disabled = !canChat() || !t.value.trim() && !files.length; }
+function grown() { const t = $("text"); t.style.height = "auto"; t.style.height = `${Math.min(t.scrollHeight, innerHeight / 3)}px`; $("send").disabled = !canSendNow() || !t.value.trim() && !files.length; }
 $("text").oninput = grown;
 $("ask").onsubmit = e => {
   e.preventDefault();
   const text = $("text").value.trim(), given = files;
-  if (!text && !given.length || !idle()) return;
+  if (!text && !given.length || !canSendNow() || writing) return;
   $("text").value = ""; files = []; drawFiles(); grown(); show($("attach-note"), false);
   send(text, given);
 };
@@ -647,9 +728,167 @@ $("text").onkeydown = e => {
 };
 $("halt").onclick = () => { if (writing) writing.abort(); };
 // a click anywhere in the box is meant for the text
-$("box").onclick = e => { if (e.target === $("box") || e.target.className === "row") $("text").focus(); };
+$("box").onclick = e => { if (e.target === $("box") || e.target.classList && e.target.classList.contains("row")) $("text").focus(); };
 try { $("effort").value = localStorage.getItem("effort") || ""; } catch (e) { /* no memory: automatic */ }
 $("effort").onchange = () => { try { localStorage.setItem("effort", $("effort").value); } catch (e) { /* only for now, then */ } };
+// ---------------------------------------------------------------- tuning: temperature, top-p and system prompt, and profiles of them
+const TUNES = { temperature: "temperature", topP: "top-p", prompt: "system-prompt" }; // what a profile holds, and the control for it
+const kept = (key, value) => { try { if (value === undefined) return localStorage.getItem(key) || ""; localStorage.setItem(key, value); } catch (e) { /* no memory: only for now */ } return ""; };
+const tuning = () => Object.fromEntries(Object.entries(TUNES).map(([k, id]) => [k, $(id).value]));
+let profiles = [];
+try { const all = JSON.parse(kept("profiles") || "[]"); profiles = all.filter(p => p && typeof p.name === "string" && Object.keys(TUNES).every(k => typeof p[k] === "string")); } catch (e) { /* unreadable: none */ }
+const profileNow = () => profiles.find(p => p.name === $("profile").value);
+function updateTuneSummary() {
+  const now = tuning(), active = Object.values(now).some(v => v.trim()), p = profileNow(), changed = p && Object.keys(TUNES).some(k => p[k] !== now[k]);
+  $("chat-tune").classList.toggle("active", active);
+  put($("menu-tune-label"), p ? `Tuning: ${p.name}` : active ? "Tuning (active)" : "Tuning");
+  put($("profile-save"), p && $("profile-name").value.trim() === p.name ? "Save changes" : "Save as profile");
+  $("profile-save").disabled = !$("profile-name").value.trim() || !!p && $("profile-name").value.trim() === p.name && !changed;
+  show($("profile-delete"), !!p);
+}
+function drawProfiles(name) {
+  const none = el("option", "", "none"); none.value = "";
+  $("profile").replaceChildren(none, ...profiles.map(p => { const o = el("option", "", p.name); o.value = p.name; return o; }));
+  $("profile").value = profiles.some(p => p.name === name) ? name : "";
+  $("profile-name").value = $("profile").value;
+  kept("profile", $("profile").value);
+}
+$("profile").onchange = () => {
+  const p = profileNow() || { temperature: "", topP: "", prompt: "" };
+  for (const [k, id] of Object.entries(TUNES)) { $(id).value = p[k]; kept(id, $(id).value); }
+  drawProfiles($("profile").value); updateTuneSummary();
+};
+$("profile-name").oninput = updateTuneSummary;
+$("profile-save").onclick = () => {
+  const name = $("profile-name").value.trim(), at = profiles.findIndex(p => p.name === name), mine = { name, ...tuning() };
+  if (!name) return;
+  if (at < 0) profiles.push(mine); else profiles[at] = mine;
+  profiles.sort((a, b) => a.name.localeCompare(b.name));
+  kept("profiles", JSON.stringify(profiles)); drawProfiles(name); updateTuneSummary(); toast("Profile saved");
+};
+$("profile-delete").onclick = () => { // what it held stays set, only the profile goes
+  profiles = profiles.filter(p => p !== profileNow());
+  kept("profiles", JSON.stringify(profiles)); drawProfiles(""); updateTuneSummary(); toast("Profile deleted");
+};
+for (const id of Object.values(TUNES)) { $(id).value = kept(id); $(id).oninput = $(id).onchange = () => { kept(id, $(id).value); updateTuneSummary(); }; }
+drawProfiles(kept("profile")); updateTuneSummary();
+
+// shadcn-style custom popover menus inside PromptInput (+ menu, Model Selector, Effort Selector)
+const EFFORT_LABELS = { "": "Auto", off: "Off", low: "Low", high: "High", max: "Max" };
+const MENUS = [
+  ["plus-btn", "plus-menu"],
+  ["model-menu-btn", "model-menu"],
+  ["effort-menu-btn", "effort-menu"],
+];
+function closeMenus(exceptId) {
+  for (const [btnId, menuId] of MENUS) {
+    if (menuId === exceptId) continue;
+    const b = $(btnId), m = $(menuId);
+    if (b) b.setAttribute("aria-expanded", "false");
+    if (m) m.hidden = true;
+  }
+}
+function toggleMenu(btnId, menuId, onOpen) {
+  const b = $(btnId), m = $(menuId);
+  if (!b || !m) return;
+  const open = m.hidden;
+  closeMenus(open ? menuId : null);
+  if (open && onOpen) onOpen();
+  m.hidden = !open;
+  b.setAttribute("aria-expanded", `${open}`);
+}
+function syncComposerMenus() {
+  const eff = $("effort") ? $("effort").value : "";
+  if ($("effort-menu-label")) put($("effort-menu-label"), EFFORT_LABELS[eff] || "Auto");
+  if ($("effort-menu")) {
+    for (const item of $("effort-menu").querySelectorAll("[data-effort]")) {
+      item.setAttribute("aria-checked", `${item.dataset.effort === eff}`);
+    }
+  }
+  if ($("menu-web")) $("menu-web").setAttribute("aria-checked", `${onWeb()}`);
+  if ($("web-chip")) show($("web-chip"), onWeb());
+  if ($("attachments-row")) show($("attachments-row"), onWeb() || files.length > 0);
+}
+function populateModelMenu() {
+  const menu = $("model-menu");
+  if (!menu) return;
+  const runnable = models.filter(m => m.ok);
+  const items = [];
+  items.push(el("div", "menu-label", "Local models"));
+  if (!runnable.length) {
+    items.push(el("div", "menu-empty dim", "No local models found"));
+  } else {
+    for (const m of runnable) {
+      const stopped = state && (state.engine === "none" || state.engine === "crashed");
+      const current = stopped ? (preferredModel() && preferredModel().id === m.id) : isIt(m);
+      const b = button("", "menu-item", async () => {
+        closeMenus();
+        if (stopped) { pendingModelId = m.id; drawChatState(); draw(); }
+        else if (!current && !foreign()) await act(null, () => post("/api/start", { id: m.id }));
+      });
+      b.setAttribute("role", "menuitemradio");
+      b.setAttribute("aria-checked", `${current}`);
+      b.replaceChildren(
+        el("span", "menu-check"),
+        el("span", "menu-item-text", el("span", "", m.title), el("span", "dim menu-sub", m.quant || "GGUF"))
+      );
+      items.push(b);
+    }
+  }
+  items.push(el("div", "menu-sep"));
+  const manage = el("a", "menu-item", el("span", "", "Manage models"));
+  manage.href = "#models";
+  manage.setAttribute("role", "menuitem");
+  manage.onclick = () => closeMenus();
+  items.push(manage);
+  menu.replaceChildren(...items);
+}
+if ($("plus-btn")) $("plus-btn").onclick = e => { e.stopPropagation(); toggleMenu("plus-btn", "plus-menu"); };
+if ($("model-menu-btn")) $("model-menu-btn").onclick = e => { e.stopPropagation(); toggleMenu("model-menu-btn", "model-menu", populateModelMenu); };
+if ($("effort-menu-btn")) $("effort-menu-btn").onclick = e => { e.stopPropagation(); toggleMenu("effort-menu-btn", "effort-menu", syncComposerMenus); };
+if ($("menu-attach")) $("menu-attach").onclick = () => { closeMenus(); $("pick").click(); };
+if ($("menu-web")) $("menu-web").onclick = () => { setWeb(!onWeb()); drawWelcome(); closeMenus(); $("text").focus(); };
+if ($("web-chip")) $("web-chip").onclick = () => { setWeb(false); drawWelcome(); $("text").focus(); };
+if ($("menu-tune")) $("menu-tune").onclick = () => {
+  closeMenus();
+  if ($("chat-tune")) $("chat-tune").open = !$("chat-tune").open;
+  if ($("chat-tune") && $("chat-tune").open && $("temperature")) $("temperature").focus();
+};
+if ($("effort-menu")) {
+  for (const item of $("effort-menu").querySelectorAll("[data-effort]")) {
+    item.onclick = () => {
+      const val = item.dataset.effort || "";
+      if ($("effort")) $("effort").value = val;
+      try { localStorage.setItem("effort", val); } catch (e) {}
+      syncComposerMenus();
+      closeMenus();
+      $("text").focus();
+    };
+  }
+}
+document.addEventListener("click", e => { if (!e.target.closest(".menu-wrap")) closeMenus(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
+syncComposerMenus();
+
+// Collapsible earlier-chats sidebar toggle (desktop), persisted in localStorage.
+function applyHistoryToggle(hidden) {
+  const sec = $("chat"), btn = $("toggle-history");
+  if (!sec || !btn) return;
+  sec.classList.toggle("history-hidden", hidden);
+  btn.setAttribute("aria-expanded", `${!hidden}`);
+  btn.setAttribute("aria-label", hidden ? "Show earlier chats" : "Hide earlier chats");
+  btn.title = hidden ? "Show earlier chats" : "Hide earlier chats";
+}
+if ($("toggle-history")) {
+  let histHidden = false;
+  try { histHidden = localStorage.getItem("history-hidden") === "1"; } catch (e) {}
+  applyHistoryToggle(histHidden);
+  $("toggle-history").onclick = () => {
+    histHidden = !$("chat").classList.contains("history-hidden");
+    try { localStorage.setItem("history-hidden", histHidden ? "1" : "0"); } catch (e) {}
+    applyHistoryToggle(histHidden);
+  };
+}
 
 loadChats().then(() => {
   let last = null;

@@ -1,5 +1,7 @@
 // Memory for weights: VRAM in big blocks, RAM in one piece, page-locked as far as Windows allows it.
 use crate::hip::{self, Ptr};
+use crate::pins;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Bump allocator over 64 MiB VRAM blocks.
 pub struct Vram { cur: Ptr, left: usize, pub total: usize, /// only counts: nothing is taken, and what `get` returns is no address
@@ -29,13 +31,17 @@ fn free_host(p: *mut u8, n: usize) {
     #[cfg(windows)] unsafe { let _ = n; VirtualFree(p, 0, 0x8000) };
     #[cfg(not(windows))] unsafe { munmap(p, n) };
 }
-pub const ENGINE_PINS: usize = 1 << 30; // more than the loader's and the engine's own page-locked buffers take
+/// Stays free below that limit: the loader's and the engine's own page-locked buffers take less than 1 GiB of it. The rest is for the driver.
+/// With 1 GiB it gave up at the first calculation (error 719) on a PC with 96 GiB, with 1.3 GiB it worked.
+pub const ENGINE_PINS: usize = 2 << 30;
 /// Windows limits how much RAM one program may page-lock: 76 GiB on a PC with 96, about 46.5 on one with 64. So what the GPU reads
 /// directly comes first, then the experts: they are only ever copied. If not all fit, the draft head's stay behind, which reading a
 /// prompt never needs.
 pub fn gpu_host(n: usize) -> Result<(*mut u8, Ptr), String> {
     let p = big_host(n)?;
-    Ok((p, hip::host_register(p, n).map_err(|e| format!("page-locking RAM: {e}"))?))
+    let at = hip::host_register(p, n).map_err(|e| format!("page-locking RAM: {e}"))?;
+    pins::LOCKED.fetch_add(n, Relaxed);
+    Ok((p, at))
 }
 /// Whether gigabytes of experts are page-locked: the first suspect if the driver gives up.
 pub static MUCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -43,7 +49,7 @@ pub static MUCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 pub fn told(n: usize, left: usize, t: std::time::Instant) {
     if n >= 4 << 30 { MUCH.store(true, std::sync::atomic::Ordering::Relaxed); }
     eprintln!("  page-locked {:.1} GiB of RAM in {:.1} s{}", n as f64 / (1u64 << 30) as f64, t.elapsed().as_secs_f32(),
-        if left > 0 { format!("; Windows allows no more, {left} experts take a detour") } else { String::new() });
+        if left > 0 { format!("; {}, {left} experts take a detour", if std::env::var_os("PYROCLAST_LOCK").is_some() { "PYROCLAST_LOCK allows no more" } else if pins::LESS.load(Relaxed) { "this PC gets no more" } else { "Windows allows no more" }) } else { String::new() });
 }
 /// RAM in whole pages, to be page-locked.
 pub fn big_host(n: usize) -> Result<*mut u8, String> {
@@ -70,9 +76,49 @@ pub fn lock(p: *mut u8, parts: usize, each: usize, spare: usize) -> usize {
     let Ok(hold) = big_host(spare) else { return 0 };
     let held = hip::host_register(hold, spare).is_ok();
     // PYROCLAST_LOCK: GiB at most, for PCs whose driver does not cope with more, and to try what a PC with less RAM does
-    let parts = std::env::var("PYROCLAST_LOCK").ok().and_then(|v| v.parse::<f64>().ok()).map_or(parts, |g| parts.min((g * (1u64 << 30) as f64) as usize / each));
+    let parts = match std::env::var("PYROCLAST_LOCK").ok().and_then(|v| v.parse::<f64>().ok()) { Some(g) => parts.min((g * (1u64 << 30) as f64) as usize / each), None => pins::allow(parts, each) };
     let n = if held { (0..parts).take_while(|i| hip::host_register(unsafe { p.add(i * each) }, each).is_ok()).count() } else { 0 };
     if held { hip::host_unregister(hold); }
     free_host(hold, spare);
+    let n = settled(n, each, |i| hip::host_unregister(unsafe { p.add(i * each) }), crate::win::free_commit, std::time::Duration::from_secs(4));
+    pins::LOCKED.fetch_add(n * each, Relaxed);
+    pins::pretend();
     n
+}
+/// Windows counts page-locked RAM twice in what it can promise to all programs, and makes the page file larger for it. With little room on the
+/// drive nothing is left after a large model, and the driver gives up at its next request (error 719). So this waits until some is left again,
+/// and if that does not come, releases pieces from the end, 4 GiB at most: that is enough where it helps, and everything unlocked is read more slowly.
+/// `n` pieces are locked; returns how many stay.
+fn settled(mut n: usize, each: usize, release: impl Fn(usize), left: impl Fn() -> Option<usize>, patience: std::time::Duration) -> usize {
+    const LEAST: usize = 1 << 30; // the loader's threads take less; Windows makes the page file larger only when it must, so more hardly ever comes
+    let before = n;
+    let mut until = std::time::Instant::now() + patience;
+    while n > 0 && (before - n) * each < 4 << 30 && left().is_some_and(|l| l < LEAST) {
+        if std::time::Instant::now() < until { std::thread::sleep(patience / 80); continue; }
+        for _ in 0..((1 << 30) / each).clamp(1, n) { n -= 1; release(n); }
+        until = std::time::Instant::now() + patience / 20;
+    }
+    if n < before { eprintln!("  Windows is short of memory for all programs together: {:.1} GiB less is page-locked. A larger page file or more room on its drive helps", ((before - n) * each) as f64 / (1u64 << 30) as f64); }
+    n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    #[test] fn locked_ram_leaves_windows_room() {
+        const G: usize = 1 << 30;
+        let run = |n: usize, start: usize, grows: usize| {
+            let (left, gone) = (Cell::new(start), Cell::new(0));
+            let r = settled(n, G / 4, |_| { left.set(left.get() + G / 4); gone.set(gone.get() + 1); }, || { left.set(left.get() + grows); Some(left.get()) }, std::time::Duration::from_millis(80));
+            assert_eq!(r + gone.get(), n);
+            r
+        };
+        assert_eq!(run(100, 5 * G, 0), 100);      // enough from the start
+        assert_eq!(run(100, 0, G / 4), 100);      // the page file grows meanwhile
+        assert_eq!(run(100, G / 2, 0), 96);       // it does not: 1 GiB goes
+        assert_eq!(settled(100, G / 4, |_| {}, || Some(0), std::time::Duration::ZERO), 84); // nothing helps: 4 GiB, not all
+        assert_eq!(run(2, 0, 0), 0);              // nothing more to give
+        assert_eq!(settled(7, G, |_| unreachable!(), || None, std::time::Duration::ZERO), 7); // Linux
+    }
 }

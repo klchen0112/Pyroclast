@@ -1,0 +1,10 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX-512 | other programs hold 1.2 GiB of VRAM, reserving 4.00
+  page-locked 0.8 GiB of RAM in 0.1 s
+  weights loaded after 3.2 s (2.85 GiB in VRAM)
+  page-locked 37.1 GiB of RAM in 3.2 s
+  timed: 88.03 us per expert with 1 token, 544.72 with 32
+  ready after 16.0 s: 6142 of 14336 experts in VRAM, context up to 1048576, prompts in chunks of 16384, 103 us per expert over PCIe
+swaps    16:  163.4  152.5  171.8  190.5  | mean 168.4 tok/s | 1.73 tokens per pass, 52% right, 88.6% of experts in VRAM, per pass 8.6 swaps, 76.3 cold, 68.2 read from RAM, 0.0 from the SSD, a pass takes 10.3 ms: CPU 4.76, of that waiting for the SSD 0.00
+swaps    16:  178.3  164.7  176.4  179.0  | mean 174.4 tok/s | 1.67 tokens per pass, 53% right, 89.8% of experts in VRAM, per pass 8.4 swaps, 64.4 cold, 58.1 read from RAM, 0.0 from the SSD, a pass takes 9.6 ms: CPU 4.03, of that waiting for the SSD 0.00
+swaps    16:  181.3  155.1  179.1  176.8  | mean 172.4 tok/s | 1.74 tokens per pass, 56% right, 88.7% of experts in VRAM, per pass 8.6 swaps, 73.5 cold, 65.1 read from RAM, 0.0 from the SSD, a pass takes 10.1 ms: CPU 4.51, of that waiting for the SSD 0.00
+trust by position and confidence: 0.09 0.06 0.12 0.25 0.28 0.29 0.41 0.53 0.58 0.80 | 0.10 0.18 0.26 0.34 0.36 0.37 0.39 0.45 0.55 0.77 | 0.10 0.18 0.26 0.34 0.42 0.49 0.44 0.60 0.75 0.70 | 0.10 0.18 0.26 0.34 0.42 0.50 0.58 0.66 0.74 0.82 | 0.10 0.18 0.26 0.34 0.42 0.50 0.58 0.66 0.74 0.82 | 0.10 0.18 0.26 0.34 0.42 0.50 0.58 0.66 0.74 0.82 | 0.10 0.18 0.26 0.34 0.42 0.50 0.58 0.66 0.74 0.82

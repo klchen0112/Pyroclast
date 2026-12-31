@@ -7,7 +7,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 // ---------------------------------------------------------------- AVX-512 or AVX2
 static KIND: AtomicU8 = AtomicU8::new(0); // 1 = AVX2, 2 = AVX-512
 fn has_512() -> bool { is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512dq") && is_x86_feature_detected!("avx512vl") }
-/// Whether the experts' maths uses AVX-512. Both kinds give the same results to the last bit.
+/// Whether the experts' maths uses AVX-512. Both kinds give the same results to the last bit, but for DeepSeek's experts with few tokens (deepseek/raw.rs)
+/// and NemoChonk's in i-quants where there are VBMI and GFNI (nemochonk/iq512.rs): those are added in another order.
 #[inline]
 pub fn wide() -> bool {
     match KIND.load(Relaxed) { 0 => { let w = has_512(); KIND.store(1 + w as u8, Relaxed); w } k => k == 2 }

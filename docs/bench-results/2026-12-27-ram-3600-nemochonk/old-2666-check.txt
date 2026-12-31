@@ -1,0 +1,30 @@
+Pyroclast 0.6.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 1.5 GiB of VRAM, reserving 3.00
+  page-locked 0.8 GiB of RAM in 0.4 s
+  weights loaded after 12.0 s (4.64 GiB in VRAM)
+  page-locked 46.2 GiB of RAM in 25.8 s
+  ready after 128.4 s: 4590 of 14336 experts in VRAM, context up to 16384, prompts in chunks of 16384, 128 us per expert over PCIe
+  reading prompts: this processor takes 2.8 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 8.7 times to calculate, and gets less to do
+position      1: mean KL 0.000823, worst 0.001896, same best token 11/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+position     60: mean KL 0.000000, worst 0.000001, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+position   1500: mean KL 0.000002, worst 0.000014, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: context too short for the indexer
+position   2040: mean KL 0.000061, worst 0.000233, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 2052 positions match a plain sort exactly (from 0 to 2051); scores recomputed on the CPU differ by at most 5.2e-6 (best score 5.11)
+position   2200: mean KL 0.000005, worst 0.000059, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 2212 positions match a plain sort exactly (from 0 to 2211); scores recomputed on the CPU differ by at most 3.6e-6 (best score 4.92)
+position   3000: mean KL 0.000000, worst 0.000002, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 3012 positions match a plain sort exactly (from 0 to 3011); scores recomputed on the CPU differ by at most 3.8e-6 (best score 5.29)
+position   5000: mean KL 0.000000, worst 0.000001, same best token 12/12
+  identical to the last bit, by tokens per pass: 2: yes, 3: yes, 4: yes, 5: yes, 6: yes, 7: yes, 8: yes
+  indexer: the 2048 chosen of 5012 positions match a plain sort exactly (from 0 to 5011); scores recomputed on the CPU differ by at most 3.8e-6 (best score 4.64)
+drawing: nucleus: same (193 different tokens), 3 tokens 216 us instead of 522; top 40: same (150 different tokens), 3 tokens 155 us instead of 280; greedy: same (8 different tokens), 3 tokens 28 us instead of 38; all: same (197 different tokens), 3 tokens 41 us instead of 78
+Warning: Resource leak detected by SharedSignalPool, 42876 Signals leaked.
+EXIT:0

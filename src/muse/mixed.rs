@@ -1,16 +1,17 @@
 // Matrices of files in which every tensor may have another format, 2 to 8 bits per weight: from the file's order into that of
 // kernels/mix.h, where the four parts A, B, C and S are explained. Only the order changes, no number is rounded.
-use crate::gguf::{f16_to_f32, IQ1_M, IQ1_S, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_S, IQ3_XXS, IQ4_XS, Q2_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0};
+use crate::gguf::{f16_to_f32, IQ1_M, IQ1_S, IQ2_S, IQ2_XS, IQ2_XXS, IQ3_S, IQ3_XXS, IQ4_XS, Q2_0, Q4_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, Q8_0};
 use crate::qwen4::grids::{IQ1S, IQ2S, IQ2XS, IQ2XXS, IQ3S, IQ3XXS, LEVELS2, LEVELS3X};
 use crate::qwen4::kq;
+use std::arch::x86_64::*;
 
-pub const ALL: [u32; 15] = [Q8_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0];
+pub const ALL: [u32; 16] = [Q4_0, Q8_0, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K, IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, Q2_0];
 /// The format the kernels are told.
 pub fn kernel_format(ty: u32) -> u32 { if ty == IQ1_S { IQ1_M } else { ty } }
 /// Bytes of A, B and C per 32 weights, and of S per 256: MIX_A .. MIX_S in kernels/mix.h.
 pub const fn sizes(ty: u32) -> [usize; 4] {
     match ty {
-        Q8_0 => [32, 0, 2, 0], Q2_K => [8, 0, 2, 4], Q3_K => [8, 4, 2, 2], Q4_K => [16, 0, 2, 4], Q5_K => [16, 4, 2, 4], Q6_K => [16, 8, 2, 2], IQ4_XS => [16, 0, 1, 2],
+        Q8_0 => [32, 0, 2, 0], Q4_0 => [16, 0, 2, 0], Q2_K => [8, 0, 2, 4], Q3_K => [8, 4, 2, 2], Q4_K => [16, 0, 2, 4], Q5_K => [16, 4, 2, 4], Q6_K => [16, 8, 2, 2], IQ4_XS => [16, 0, 1, 2],
         IQ2_XXS => [8, 0, 0, 2], IQ2_XS => [8, 0, 1, 2], IQ2_S => [8, 0, 2, 2], IQ3_XXS => [8, 4, 0, 2], IQ3_S => [8, 4, 2, 2], IQ1_S | IQ1_M => [4, 2, 1, 2], Q2_0 => [8, 0, 2, 0],
         _ => unreachable!(),
     }
@@ -27,6 +28,61 @@ pub fn size(ty: u32, n: usize) -> usize { places(ty, n)[4] }
 #[derive(Default)]
 pub struct Cell { pub a: [[u8; 32]; 8], pub b: [[u8; 8]; 8], pub c: [[u8; 2]; 8], pub s: [u8; 4] }
 
+/// The same as `read_slowly`, 32 weights at a time. An expert from the SSD waits for this.
+pub fn read(ty: u32, b: &[u8]) -> Cell {
+    // the others are little more than copied
+    if !matches!(ty, Q2_K | Q3_K | Q4_K | Q5_K | Q6_K | IQ4_XS) { return read_slowly(ty, b); }
+    assert!(b.len() >= bytes(ty));
+    unsafe { read_fast(ty, b) }
+}
+#[target_feature(enable = "avx2")]
+unsafe fn read_fast(ty: u32, b: &[u8]) -> Cell {
+    let mut r = Cell::default();
+    let load = |p: *const u8| _mm256_loadu_si256(p as _);
+    // weights 0, 4, 8 and 12 of every 16 side by side, then 1, 5, 9 and 13, and so on
+    let turned = |w: __m256i| _mm256_shuffle_epi8(w, _mm256_broadcastsi128_si256(_mm_setr_epi8(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15)));
+    // `bits`: bit 7 - N of every weight
+    let order = |w: __m256i| _mm256_permutevar8x32_epi32(turned(w), _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7));
+    match ty {
+        Q4_K | Q5_K | Q6_K | IQ4_XS => {
+            let k = kq::read(ty, b);
+            (r.s, r.c) = (k.sup, k.sc);
+            let low = _mm_set1_epi8(15);
+            for c in 0..8 {
+                let w = load(k.q.as_ptr().add(c * 32));
+                let (x, y) = (_mm256_castsi256_si128(w), _mm256_extracti128_si256::<1>(w));
+                _mm_storeu_si128(r.a[c].as_mut_ptr() as _, _mm_or_si128(_mm_and_si128(x, low), _mm_slli_epi16::<4>(_mm_and_si128(y, low))));
+                if ty == Q5_K || ty == Q6_K {
+                    let o = order(w);
+                    r.b[c] = (_mm256_movemask_epi8(_mm256_slli_epi16::<3>(o)) as u32 as u64 | (_mm256_movemask_epi8(_mm256_slli_epi16::<2>(o)) as u32 as u64) << 32).to_le_bytes();
+                }
+            }
+        }
+        Q2_K | Q3_K => {
+            let at = if ty == Q2_K { 16 } else { 32 };
+            for c in 0..8 {
+                let two = _mm256_and_si256(_mm256_srl_epi16(load(b.as_ptr().add(at + c / 4 * 32)), _mm_cvtsi32_si128(c as i32 % 4 * 2)), _mm256_set1_epi8(3));
+                // four weights of 2 bits in a byte
+                let four = _mm256_madd_epi16(_mm256_maddubs_epi16(turned(two), _mm256_set1_epi32(0x40100401)), _mm256_set1_epi16(1));
+                let near = _mm256_shuffle_epi8(four, _mm256_set1_epi32(0x0C080400));
+                let (x, y) = (_mm256_castsi256_si128(near), _mm256_extracti128_si256::<1>(near));
+                r.a[c][..4].copy_from_slice(&_mm_cvtsi128_si32(x).to_le_bytes());
+                r.a[c][4..8].copy_from_slice(&_mm_cvtsi128_si32(y).to_le_bytes());
+                if ty == Q3_K { r.b[c][..4].copy_from_slice(&(_mm256_movemask_epi8(order(_mm256_sll_epi16(load(b.as_ptr()), _mm_cvtsi32_si128(7 - c as i32)))) as u32).to_le_bytes()); }
+            }
+            if ty == Q2_K {
+                for i in 0..16 { r.c[i / 2][i % 2] = b[i]; }
+                r.s.copy_from_slice(&b[80..84]);
+            } else {
+                for i in 0..16 { r.c[i / 2][i % 2] = ((b[96 + i % 8] >> (i / 8 * 4) & 15 | (b[104 + i % 4] >> (i / 4 * 2) & 3) << 4) as i8 - 32) as u8; }
+                r.s[..2].copy_from_slice(&b[108..110]);
+            }
+        }
+        _ => unreachable!(),
+    }
+    r
+}
+
 /// 32 numbers of 4 bits, of 2 bits, or bit `bit` of each.
 fn nibbles(q: &[u8], to: &mut [u8]) { for j in 0..16 { to[j] = q[j] & 15 | (q[j + 16] & 15) << 4; } }
 fn pairs(q: &[u8], to: &mut [u8]) { for (i, x) in q.iter().enumerate() { to[i / 16 * 4 + i % 4] |= (x & 3) << (i % 16 / 4 * 2); } }
@@ -35,7 +91,8 @@ fn signs(neg: u32) -> u32 { (0..32).fold(0, |a, i| a | (neg >> i & 1) << (15 - i
 /// Signs of which the last of every 8 follows from the others; the four places get the bits of `spare`, the lowest at bit 16.
 fn spare(neg: u32, spare: u32) -> u32 { (0..4).fold(signs(neg & 0x7F7F7F7F), |a, g| a | (spare >> g & 1) << (16 + 4 * g)) }
 
-pub fn read(ty: u32, b: &[u8]) -> Cell {
+/// The formats by their definition, one weight at a time.
+pub fn read_slowly(ty: u32, b: &[u8]) -> Cell {
     let mut r = Cell::default();
     let two = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as u32;
     let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
@@ -43,8 +100,9 @@ pub fn read(ty: u32, b: &[u8]) -> Cell {
     let sevens = |x: u32| (0..4).fold(0u32, |a, l| a | (x >> (7 * l) & 127) << (8 * l));
     match ty {
         Q8_0 => for (c, x) in b.chunks_exact(34).enumerate() { r.c[c].copy_from_slice(&x[..2]); r.a[c].copy_from_slice(&x[2..]); },
+        Q4_0 => for (c, x) in b.chunks_exact(18).enumerate() { r.c[c].copy_from_slice(&x[..2]); r.a[c][..16].copy_from_slice(&x[2..]); },
         Q4_K | Q5_K | Q6_K | IQ4_XS => {
-            let k = kq::read(ty, b);
+            let k = kq::read_slowly(ty, b);
             r.s = k.sup;
             r.c = k.sc;
             for (c, q) in k.q.chunks_exact(32).enumerate() {
@@ -138,11 +196,14 @@ pub fn read(ty: u32, b: &[u8]) -> Cell {
 /// The places have to lie within the matrix.
 pub unsafe fn store(ty: u32, x: &Cell, to: [*mut u8; 4], sup: usize, at: impl Fn(usize) -> usize) {
     let [a, b, c, s] = sizes(ty);
+    // copies of a few bytes whose number the compiler knows: these are most of the time otherwise
+    unsafe fn few<const N: usize>(from: *const u8, to: *mut u8) { (to as *mut [u8; N]).write_unaligned((from as *const [u8; N]).read_unaligned()); }
     for i in 0..8 {
         let k = at(i);
-        std::ptr::copy_nonoverlapping(x.a[i].as_ptr(), to[0].add(k * a), a);
-        std::ptr::copy_nonoverlapping(x.b[i].as_ptr(), to[1].add(k * b), b);
-        std::ptr::copy_nonoverlapping(x.c[i].as_ptr(), to[2].add(k * c), c);
+        let (pa, pb, pc) = (to[0].wrapping_add(k * a), to[1].wrapping_add(k * b), to[2].wrapping_add(k * c));
+        match a { 32 => few::<32>(x.a[i].as_ptr(), pa), 16 => few::<16>(x.a[i].as_ptr(), pa), 8 => few::<8>(x.a[i].as_ptr(), pa), _ => few::<4>(x.a[i].as_ptr(), pa) }
+        match b { 0 => {} 2 => few::<2>(x.b[i].as_ptr(), pb), 4 => few::<4>(x.b[i].as_ptr(), pb), _ => few::<8>(x.b[i].as_ptr(), pb) }
+        match c { 0 => {} 1 => few::<1>(x.c[i].as_ptr(), pc), _ => few::<2>(x.c[i].as_ptr(), pc) }
     }
     std::ptr::copy_nonoverlapping(x.s.as_ptr(), to[3].add(sup * s), s);
 }
@@ -196,7 +257,7 @@ pub fn values(ty: u32, b: &[u8]) -> Vec<f64> {
     }).collect()
 }
 /// The same for every format; those of kq.rs have their own tests there.
-pub fn weights(ty: u32, b: &[u8]) -> Vec<f64> { if matches!(ty, Q8_0 | Q4_K | Q5_K | Q6_K | IQ4_XS) { kq::values(ty, b).into_iter().map(|x| x as f64).collect() } else { values(ty, b) } }
+pub fn weights(ty: u32, b: &[u8]) -> Vec<f64> { if matches!(ty, Q4_0 | Q8_0 | Q4_K | Q5_K | Q6_K | IQ4_XS) { kq::values(ty, b).into_iter().map(|x| x as f64).collect() } else { values(ty, b) } }
 /// Bytes of 256 weights in the file.
 pub fn bytes(ty: u32) -> usize { crate::gguf::Tensor { name: String::new(), ty, dims: vec![256], file: 0, off: 0 }.bytes_of(256) }
 /// A block of the file with whatever in it, and scales as files have them. `next` gives random bits.
@@ -205,6 +266,7 @@ pub fn made_up(ty: u32, next: &mut impl FnMut() -> u32) -> Vec<u8> {
     let mut scale = |b: &mut [u8], at: usize| b[at..at + 2].copy_from_slice(&crate::gguf::f32_to_f16(1e-4 + (next() % 100) as f32 * 1e-6).to_le_bytes());
     match ty {
         Q8_0 => for i in 0..8 { scale(&mut b, i * 34); },
+        Q4_0 => for i in 0..8 { scale(&mut b, i * 18); },
         Q2_0 => for i in 0..4 { scale(&mut b, i * 18); },
         Q2_K => { scale(&mut b, 80); scale(&mut b, 82); }
         Q3_K => scale(&mut b, 108),
@@ -231,6 +293,41 @@ mod tests {
         for ty in ALL {
             let (ours, file, most) = (size(ty, 1 << 20), bytes(ty) << 12, if ty == IQ1_S { 1.17 } else { 1.12 }); // IQ1_S is kept as IQ1_M
             assert!(ours >= file - file / 100 && ours as f64 <= file as f64 * most, "{ty}: {ours} for {file}");
+        }
+    }
+}
+#[cfg(test)]
+mod fast_tests {
+    use super::*;
+    /// Every format the fast way and by its definition: the same bytes.
+    #[test] fn fast_and_slow_are_the_same() {
+        let mut x = 88172645463325252u64;
+        let mut next = move || { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 24) as u8 };
+        for ty in ALL {
+            assert!(matches!(sizes(ty), [4 | 8 | 16 | 32, 0 | 2 | 4 | 8, 0 | 1 | 2, 0 | 2 | 4]), "type {ty}: `store` does not know these sizes");
+            for _ in 0..500 {
+                let b: Vec<u8> = (0..bytes(ty)).map(|_| next()).collect();
+                let (fast, slow, [a, m, c, s]) = (read(ty, &b), read_slowly(ty, &b), sizes(ty));
+                for i in 0..8 { assert!(fast.a[i][..a] == slow.a[i][..a] && fast.b[i][..m] == slow.b[i][..m] && fast.c[i][..c] == slow.c[i][..c], "type {ty}, {i}"); }
+                assert!(fast.s[..s] == slow.s[..s], "type {ty}");
+                let was: Vec<u8> = (0..size(ty, 1024)).map(|_| next()).collect();
+                let (mut one, mut other, p) = (was.clone(), was, places(ty, 1024));
+                unsafe { store(ty, &fast, p[..4].iter().map(|&q| one.as_mut_ptr().add(q)).collect::<Vec<_>>().try_into().unwrap(), 2, |c| (c * 5 + 3) % 32) };
+                for i in 0..8 { let k = (i * 5 + 3) % 32; for (part, n, q) in [(&slow.a[i][..], a, p[0]), (&slow.b[i][..], m, p[1]), (&slow.c[i][..], c, p[2])] { other[q + k * n..][..n].copy_from_slice(&part[..n]); } }
+                other[p[3] + 2 * s..][..s].copy_from_slice(&slow.s[..s]);
+                assert!(one == other, "type {ty}, stored");
+            }
+        }
+    }
+    /// `cargo test pace_of_mixed -- --ignored --nocapture`
+    #[test] #[ignore] fn pace_of_mixed() {
+        for ty in ALL {
+            let n = 1 << 20;
+            let b: Vec<u8> = (0..bytes(ty) * n / 256).map(|i| (i * i * 31 >> 7) as u8).collect();
+            let (mut m, p) = (vec![1u8; size(ty, n)], places(ty, n));
+            let to: [*mut u8; 4] = std::array::from_fn(|i| unsafe { m.as_mut_ptr().add(p[i]) });
+            let pace = |fast: bool| (0..5).map(|_| { let t = std::time::Instant::now(); for (i, b) in b.chunks_exact(bytes(ty)).enumerate() { unsafe { store(ty, &if fast { read(ty, b) } else { read_slowly(ty, b) }, to, i, |c| i * 8 + c) } } t.elapsed().as_secs_f64() * 1e9 / (n / 256) as f64 }).fold(f64::MAX, f64::min);
+            println!("type {ty:2}: {:.0} ns per 256 weights, slowly {:.0}", pace(true), pace(false));
         }
     }
 }

@@ -1,0 +1,11 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX2 | other programs hold 0.4 GiB of VRAM, reserving 4.00
+  page-locked 0.8 GiB of RAM in 0.5 s
+  weights loaded after 11.9 s (4.50 GiB in VRAM)
+  page-locked 46.2 GiB of RAM in 18.3 s
+  ready after 119.9 s: 4309 of 14336 experts in VRAM, context up to 524288, prompts in chunks of 16384, 128 us per expert over PCIe
+  reading prompts: this processor takes 2.0 times as long as a Ryzen 9 9950X3D to fetch an expert from RAM, 7.0 times to calculate, and gets less to do
+round 1: read 131072 tokens in 29.188 s = 4491 tok/s  (waiting 19.61, planning 0.31, CPU 7.39, end 1.63 s)
+         wrote 256 tokens: 180.4 tok/s, 87.9% of experts in VRAM, 33.9 cold per token, CPU 2.06 ms per token, 785 swaps, 2.55 tokens per pass (156 of 238 guesses right)
+round 2: read 131072 tokens in 29.169 s = 4493 tok/s  (waiting 19.92, planning 0.29, CPU 7.14, end 1.63 s)
+         wrote 256 tokens: 196.1 tok/s, 90.1% of experts in VRAM, 27.7 cold per token, CPU 1.63 ms per token, 721 swaps, 2.71 tokens per pass (162 of 232 guesses right)
+Warning: Resource leak detected by SharedSignalPool, 139864 Signals leaked.

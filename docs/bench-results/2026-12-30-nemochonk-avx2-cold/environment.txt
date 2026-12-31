@@ -1,0 +1,21 @@
+CPU(s):                                  16
+On-line CPU(s) list:                     0-15
+Model name:                              AMD Ryzen 7 3700X 8-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      8
+Socket(s):                               1
+CPU(s) scaling MHz:                      81%
+CPU max MHz:                             4426.6670
+L1d cache:                               256 KiB (8 instances)
+L1i cache:                               256 KiB (8 instances)
+L2 cache:                                4 MiB (8 instances)
+L3 cache:                                32 MiB (2 instances)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-15
+
+               total        used        free      shared  buff/cache   available
+Mem:            60Gi       6.2Gi        51Gi       941Mi       4.8Gi        54Gi
+Swap:          8.0Gi       7.1Gi       897Mi
+
+/usr/bin/perf
+4

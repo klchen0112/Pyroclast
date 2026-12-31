@@ -1,0 +1,25 @@
+recurrence, 2048 tokens: token by token 1.920 ms, output off by 2.08e-4, state by 4.16e-7 | matrix units 0.310 + 0.354 ms, 2.08e-4, 4.20e-7
+recurrence, 37 tokens: token by token 0.076 ms, output off by 2.06e-4, state by 2.44e-7 | matrix units 0.054 + 0.033 ms, 2.06e-4, 3.73e-7
+position scores, 128 tokens x 32768: one by one 0.654 ms, off by 6.53e-8 | matrix units 0.167 ms, 8.12e-8
+queries x keys, chosen positions: one by one 0.479 ms, off by 7.42e-8 | matrix units 0.143 ms, 9.32e-8
+queries x keys, first positions: one by one 0.285 ms, off by 7.41e-8 | matrix units 0.112 ms, 9.33e-8
+search in 262144, 128 tokens, every 16th: scores 1.026 + best 2048 0.827 ms | sifted 0.920 ms (0.093 few, 0.030 floor, 0.678 sift, 0.167 best), the same lists
+search in 262144, 128 tokens, every 8th: scores 0.647 + best 2048 0.777 ms | sifted 0.963 ms (0.169 few, 0.040 floor, 0.664 sift, 0.165 best), the same lists
+search in 262144, 64 tokens, every 16th: scores 0.352 + best 2048 0.318 ms | sifted 0.571 ms (0.063 few, 0.025 floor, 0.367 sift, 0.135 best), the same lists
+search in 262144, 64 tokens, every 16th, split: scores 0.344 + best 2048 0.317 ms | sifted 0.557 ms (0.063 few, 0.025 floor, 0.358 sift, 0.131 best), the same lists
+search in 262144, 32 tokens, every 16th, split: scores 0.198 + best 2048 0.263 ms | sifted 0.375 ms (0.047 few, 0.022 floor, 0.202 sift, 0.108 best), the same lists
+search in 261144, 37 tokens, every 16th: scores 0.239 + best 2048 0.242 ms | sifted 0.462 ms (0.053 few, 0.022 floor, 0.306 sift, 0.113 best), the same lists
+search in 261144, 29 tokens, every 16th, split: scores 0.194 + best 2048 0.234 ms | sifted 0.356 ms (0.047 few, 0.022 floor, 0.222 sift, 0.111 best), the same lists
+search in 262144, 9 tokens, every 16th, split: scores 0.116 + best 2048 0.237 ms | sifted 0.322 ms (0.039 few, 0.022 floor, 0.186 sift, 0.106 best), the same lists
+search in 131072, 128 tokens, every 16th: scores 0.336 + best 2048 0.372 ms | sifted 0.491 ms (0.049 few, 0.022 floor, 0.348 sift, 0.128 best), the same lists
+search in 131072, 128 tokens, every 8th: scores 0.336 + best 2048 0.347 ms | sifted 0.487 ms (0.090 few, 0.032 floor, 0.341 sift, 0.092 best), the same lists
+search in 70001, 128 tokens, every 8th: scores 0.204 + best 2048 0.117 ms | sifted 0.290 ms (0.053 few, 0.025 floor, 0.187 sift, 0.075 best), the same lists
+search in 70001, 1 tokens, every 4th: scores 0.031 + best 2048 0.075 ms | sifted 0.101 ms (0.026 few, 0.023 floor, 0.055 sift, 0.037 best), the same lists
+best 2048 of 2049, 128 rows: eight launches 0.049 ms | one 0.021 ms, the same lists
+best 2048 of 4096, 128 rows: eight launches 0.062 ms | one 0.025 ms, the same lists
+best 2048 of 32768, 128 rows: eight launches 0.238 ms | one 0.079 ms, the same lists
+best 2048 of 32768, 1 rows: eight launches 0.062 ms | one 0.043 ms, the same lists
+best 2048 of 131072, 64 rows: eight launches 0.426 ms | one 0.180 ms, the same lists
+best 2048 of 131072, 1 rows: eight launches 0.067 ms | one 0.124 ms, the same lists
+best 2048 of 262144, 32 rows: eight launches 0.512 ms | one 0.309 ms, the same lists
+tiles-test: PASS

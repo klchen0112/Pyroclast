@@ -10,9 +10,11 @@ const speed = n => n >= 100 ? num(n) : n.toFixed(1);
 const time = s => s < 60 ? `${s < 10 ? s.toFixed(1) : Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.floor(s % 60)} s`;
 const gib = b => b / 2 ** 30;
 const size = b => gib(b) >= 1 ? `${gib(b).toFixed(1)} GiB` : `${Math.max(1, Math.round(b / 2 ** 20))} MiB`;
+// Plain comma-separated facts without middot separators.
+const factLine = list => list.filter(x => x).join(", ");
 
 const MONO = getComputedStyle(document.documentElement).getPropertyValue("--mono"), still = matchMedia("(prefers-reduced-motion: reduce)");
-let state = null, models = [], scanning = false, folders = [], options = null;
+let state = null, models = [], scanning = false, folders = [], options = null, network = null;
 
 // ---------------------------------------------------------------- questions to the program
 async function get(path) { const r = await fetch(path); if (!r.ok) throw new Error(await r.text()); return r.json(); }
@@ -23,7 +25,32 @@ async function post(path, body) {
   return j;
 }
 function complain(text) { put($("message").firstElementChild, text); show($("message"), !!text); }
+/// Clipboard write with an HTTP/LAN fallback where navigator.clipboard is unavailable.
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below */ }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+  document.body.append(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  ta.remove();
+  return ok;
+}
 $("message").lastElementChild.onclick = () => complain("");
+let toastTimer = 0;
+function toast(text) {
+  const t = $("toast");
+  if (!t) return;
+  clearTimeout(toastTimer); toastTimer = 0;
+  put(t, text); show(t, !!text);
+  if (text) toastTimer = setTimeout(() => { show(t, false); toastTimer = 0; }, 2600);
+}
 const GONE = "Pyroclast's page program does not answer. Was its window closed? Start it again with: pyroclast ui";
 /// Runs what a button does: the button waits, an error is shown at the top.
 async function act(b, go) {
@@ -38,14 +65,17 @@ async function act(b, go) {
 const PAGES = ["status", "chat", "models", "get", "settings", "setup"];
 let page = "", slim = false;
 function turn() {
+  if ($("delete-dialog") && $("delete-dialog").open) { partingReturn = null; $("delete-dialog").close(); }
   const want = location.hash.slice(1);
   page = PAGES.includes(want) ? want : "status";
   for (const p of PAGES) show($(p), p === page);
   for (const a of document.querySelectorAll("nav a")) { if (a.hash === "#" + page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
   show($("strip"), page !== "status");
-  // the chat fills the window and scrolls inside, under a smaller banner
-  if (document.body.classList.toggle("chatting", page === "chat") !== slim) { slim = !slim; lay(); }
+  // the chat fills the window and scrolls inside
+  if (document.body.classList.toggle("chatting", page === "chat") !== slim) slim = !slim;
+  if (page === "status") requestAnimationFrame(lay);
   window.scrollTo(0, 0);
+  if (page === "chat" && !models.length) loadModels();
   if (page === "models") loadModels();
   if (page === "get") loadModels().then(loadShop).then(watchJobs);
   if (page === "settings") loadModels().then(drawSettings);
@@ -146,12 +176,70 @@ function meters(at, list) {
   keep(at, list.filter(x => x && x[1] != null && !isNaN(x[1])), x => el("div", "", el("dt", "", x[0]), el("dd", "", bar()), el("dd")), (e, x) => { fillBar(e.children[1].firstChild, x[1], x[3]); put(e.children[2], x[2]); });
 }
 
+/// What was learnt from the chats, as a fire: the more, the higher it burns. Its outline is real: a place for every layer of the model, from
+/// left to right, and how many of the layer's experts did half of the work (white), 80% of it, 95%, and all of it (dark). Without experts on
+/// the SSD nothing is learnt, and there is no fire.
+const FLAMES = [["#54210f", "#2b1812"], ["#b5420e", "#6e2a10"], ["#ff8b30", "#d9581c"], ["#fff2e2", "#ffc684"]];
+const GROWN = 8000;
+let learnt = null;
+function drawLearnt(s) {
+  const l = s.engine === "ready" ? s.learnt : null;
+  show($("learnt-panel"), !!l);
+  if (!l) { learnt = null; return; }
+  if (!learnt || learnt.name !== s.name || learnt.now.length !== l.fire.length) learnt = { name: s.name, now: l.fire.map(() => [0, 0, 0, 0]), clock: 0, wind: 0, rest: 0, embers: [] };
+  const high = l.tokens ? .3 + .7 * Math.sqrt(Math.min(1, l.tokens / GROWN)) : 0;
+  learnt.to = l.fire.map((_, i) => [3, 2, 1, 0].map(k => {
+    const at = j => l.fire[Math.max(0, Math.min(l.fire.length - 1, j))][k];
+    return ((at(i - 1) + 2 * at(i) + at(i + 1)) / 4 / l.experts) ** .8 * high;
+  }));
+  learnt.writing = s.doing === "writing";
+  const t = l.there, words = l.tokens * .75, about = words < 1000 ? Math.max(10, Math.round(words / 10) * 10) : Math.round(words / 100) * 100;
+  put($("learnt-note"), l.tokens ? `from about ${num(about)} words so far` : "nothing yet");
+  put($("learnt-text"), t ? `${Math.round(100 * t[0])}% of what you usually need was ready at this start.` : l.tokens ? "It is learning. The next start will be faster." : "It starts to learn with your first message.");
+  meters($("learnt-there"), [["Ready with learning", t ? t[0] : 0, t ? `${Math.round(100 * t[0])}%` : "after the next start"], ["Without it", t ? t[1] : 0, t ? `${Math.round(100 * t[1])}%` : "after the next start", "old"]]);
+}
+function burn(dt) {
+  const m = learnt, c = $("learnt"), W = c.clientWidth, H = c.clientHeight, k = devicePixelRatio || 1;
+  if (!m || !W || (m.rest += dt) < .032) return;
+  dt = Math.min(.1, m.rest); m.rest = 0;
+  if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
+  m.wind += ((m.writing ? 1 : 0) - m.wind) * (1 - Math.exp(-dt / 1.2));
+  if (!still.matches) m.clock += dt * (.55 + .9 * m.wind);
+  const g = c.getContext("2d"), n = m.now.length, T = m.clock, soft = still.matches ? 1 : 1 - Math.exp(-dt / .9);
+  g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H);
+  m.now.forEach((v, i) => v.forEach((x, j) => v[j] = x + (m.to[i][j] - x) * soft));
+  const tops = [];
+  FLAMES.forEach(([light, dark], j) => {
+    const p = m.now.map((v, i) => {
+      const x = (i + .5) / n, side = Math.min(1, Math.min(x, 1 - x) / .07), sway = 1 + (.035 + .035 * m.wind) * (Math.sin(T * 1.7 + i * .8 + j * .7) + Math.sin(T * 2.6 - i * .45 + j * 1.9));
+      return [x * W, H - (H - 16) * v[j] * sway * Math.sqrt(side * (2 - side))];
+    });
+    tops.push(p);
+    const line = new Path2D(); line.moveTo(0, H);
+    let a = [0, H]; for (const b of p) { line.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); a = b; }
+    line.quadraticCurveTo(a[0], a[1], (a[0] + W) / 2, (a[1] + H) / 2); line.lineTo(W, H);
+    g.strokeStyle = light; g.lineJoin = "round";
+    g.globalAlpha = .012 + .004 * j;
+    for (let wide = 30; wide > 0; wide -= 2) { g.lineWidth = wide; g.stroke(line); }
+    g.globalAlpha = 1;
+    const f = g.createLinearGradient(0, Math.min(...p.map(q => q[1])), 0, H); f.addColorStop(0, light); f.addColorStop(1, dark);
+    line.closePath(); g.fillStyle = f; g.fill(line);
+  });
+  if (!still.matches && Math.random() < dt * 9 * m.wind && m.embers.length < 40) { const q = tops[1][2 + Math.random() * (n - 4) | 0]; m.embers.push({ x: q[0], y: q[1], up: 16 + Math.random() * 22, side: Math.random() * 6.3, age: 0, life: 1.6 + Math.random() * 1.6 }); }
+  m.embers = m.embers.filter(e => (e.age += dt) < e.life);
+  for (const e of m.embers) {
+    e.y -= e.up * dt; e.x += Math.sin(e.side + e.age * 2.2) * 9 * dt;
+    g.globalAlpha = Math.sin(Math.PI * e.age / e.life); g.fillStyle = "#ffb066"; g.beginPath(); g.arc(e.x, e.y, 1.6, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
 /// The last minute as two curves that move on by themselves, reading and writing, each with a scale of its own. They run a little late, so
-/// that the next number is always there before it is needed. How fast a prompt was read is only known when that is done: until then a low
-/// mark says that it is being read, then the curve grows out of it.
+/// that the next number is always there before it is needed. How fast a prompt is read is known after a second, or when that is done if it
+/// takes less: until then a low mark says that it is being read, then the curve grows out of it.
 const PASTS = [
-  { id: "read-past", at: 2, step: 500, line: "#4fa3e0", fill: ["rgb(79 163 224 / .5)", "rgb(63 143 208 / .1)"], mark: "#2f6590", what: "reading" },
-  { id: "write-past", at: 3, step: 50, line: "#ffa04d", fill: ["rgb(255 160 77 / .55)", "rgb(217 88 28 / .12)"], what: "writing" }];
+  { id: "read-past", at: 2, step: 500, line: "#4fa3e0", fill: ["rgb(79 163 224 / .24)", "rgb(79 163 224 / 0)"], mark: "#2f6590", what: "reading" },
+  { id: "write-past", at: 3, step: 50, line: "#ffa04d", fill: ["rgb(255 160 77 / .26)", "rgb(255 160 77 / 0)"], what: "writing" }];
 let pointed = null, offset = null; // where the mouse is, from 0 to 1, in both; the program's clock minus ours
 function drawPast(o, now) {
   const c = $(o.id), W = c.clientWidth, H = c.clientHeight, k = devicePixelRatio || 1;
@@ -166,7 +254,7 @@ function drawPast(o, now) {
   o.most = o.most ? o.most + (o.scale - o.most) * (still.matches ? 1 : .08) : o.scale;
   const x = t => right - (end - t) / 60 * right, y = n => low - (low - top) * n / o.most;
   g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H);
-  g.font = "12px " + MONO; g.fillStyle = "#a89488"; g.strokeStyle = "#4a382e"; g.lineWidth = 1;
+  g.font = "12px " + MONO; g.fillStyle = "#a89488"; g.strokeStyle = "rgb(255 244 236 / 0.08)"; g.lineWidth = 1;
   for (const n of [o.scale, o.scale / 2, 0]) { const h = Math.round(y(n)) + .5; if (h < 0) continue; g.beginPath(); g.moveTo(0, h); g.lineTo(right, h); g.stroke(); g.fillText(num(n), right + 8, h + 4); }
   g.save(); g.beginPath(); g.rect(0, 0, right, H); g.clip();
   if (o.mark) { g.fillStyle = o.mark; past.forEach((p, i) => { if (p[1]) { const a = x(p[0]), b = x(past[i + 1] ? past[i + 1][0] : p[0] + .4); g.fillRect(a, low - 5, b - a + .5, 5); } }); }
@@ -194,8 +282,11 @@ function drawPast(o, now) {
   const note = $(o.id + "-note");
   if (pointed == null || !past.length) { put(note, ""); return; }
   const t = end - 60 * (1 - Math.min(1, pointed * W / right)), p = past.reduce((a, b) => Math.abs(b[0] - t) < Math.abs(a[0] - t) ? b : a), near = Math.abs(p[0] - t) < 2.5;
-  g.strokeStyle = "#a89488"; g.lineWidth = 1; g.beginPath(); g.moveTo(x(t), top); g.lineTo(x(t), low); g.stroke();
-  if (near && p[o.at] > 0) { g.fillStyle = "#fff4ec"; g.beginPath(); g.arc(x(p[0]), y(v(p)), 4, 0, 7); g.fill(); }
+  g.strokeStyle = "rgb(255 244 236 / 0.25)"; g.lineWidth = 1; g.beginPath(); g.moveTo(x(t), top); g.lineTo(x(t), low); g.stroke();
+  if (near && p[o.at] > 0) {
+    g.fillStyle = o.line; g.strokeStyle = "#fff4ec"; g.lineWidth = 1;
+    g.beginPath(); g.arc(x(p[0]), y(v(p)), 3, 0, 2 * Math.PI); g.fill(); g.stroke();
+  }
   put(note, `${Math.max(0, Math.round(end - t))} s ago: ${near && p[o.at] > 0 ? `${speed(p[o.at])} tokens/s` : near && p[o.at] == null ? o.what : `not ${o.what}`}`);
 }
 for (const o of PASTS) {
@@ -215,7 +306,7 @@ function drawAgents(s) {
     e.className = "agent " + a.state;
     put(name, `Agent ${a.slot + 1}`); put(doing, what); fillBar(much, long); put(fast, right); put(more, say);
   });
-  put($("queue"), `${busy} of ${s.slots} at work${s.speed > 0 ? ` · ${speed(s.speed)} tokens/s in all` : ""}${s.queued ? ` · ${s.queued} in line` : ""}`);
+  put($("queue"), `${busy} of ${s.slots} at work${s.speed > 0 ? `, ${speed(s.speed)} tokens/s in all` : ""}${s.queued ? `, ${s.queued} in line` : ""}`);
 }
 /// Everything below the speeds: agents, graphs, what limits, the PC, the model and the graphics memory.
 function drawDetails(s) {
@@ -223,6 +314,7 @@ function drawDetails(s) {
   show($("agents-panel"), live && s.slots > 1);
   if (live && s.slots > 1) drawAgents(s);
   show($("pasts"), live);
+  drawLearnt(s);
   // while it loads, the panel at the top says all there is
   show($("verdict"), live && !!s.verdict);
   if (live && s.verdict && settled("verdict", s.verdict[1], { else: 1500 })) {
@@ -235,7 +327,7 @@ function drawDetails(s) {
   }
   meters($("pc"), [
     ["Graphics card", p.load == null ? null : p.load / 100, `${p.load}%${p.clock ? `  ${num(p.clock)} MHz` : ""}`],
-    ["Power", p.power == null ? null : p.power / 400, `${p.power} W`],
+    ["Power", p.power == null ? null : p.power / Math.max(400, p.power * 1.1), `${p.power} W`],
     ["Hottest spot", p.hot == null ? null : p.hot / 110, `${p.hot} °C of 110`, p.hot >= 105 ? "bad" : p.hot >= 95 ? "hot" : ""],
     ["Processor", p.cpu == null ? null : p.cpu / 100, `${Math.round(p.cpu)}%${p.own_cpu == null ? "" : `, engine ${Math.round(p.own_cpu)}%`}`],
     s.ram && ["RAM", s.ram[0] / s.ram[1], `${Math.round(gib(s.ram[1] - s.ram[0]))} of ${Math.round(gib(s.ram[1]))} GiB free`]]);
@@ -253,7 +345,7 @@ function drawDetails(s) {
   if (v) {
     const parts = [["model", "model", v.model], ["experts", s.experts ? "experts and chat" : v.model ? "chat" : "Pyroclast", v.own - v.model], ["other", v.own > 0 ? "other programs" : "in use", v.other], ["free", "free", v.free]];
     keep($("vram"), parts, x => el("i", "part-" + x[0]), (e, x) => { e.style.flexGrow = x[2]; show(e, x[2] >= .05); });
-    keep($("vram-parts"), parts.filter(x => x[2] >= .05), x => el("li", "", el("i", "part-" + x[0]), el("span"), el("span", "dim")), (e, x) => { put(e.children[1], x[1]); put(e.children[2], `  ${x[2].toFixed(1)} GiB`); });
+    keep($("vram-parts"), parts.filter(x => x[2] >= .05), x => el("li", "", el("i", "part-" + x[0]), el("span"), el("span", "dim")), (e, x) => { put(e.children[1], x[1]); put(e.children[2], `${x[2].toFixed(1)} GiB`); });
     put($("vram-note"), `${Math.round(v.all)} GiB`);
   }
   show($("facts-panel"), s.facts.length > 0);
@@ -262,32 +354,60 @@ function drawDetails(s) {
 function draw() {
   if (!state) return;
   const s = state, l = s.last, writing = s.doing === "writing", reading = s.doing === "reading";
-  for (const x of document.querySelectorAll(".state .lamp, #strip .lamp")) x.className = `lamp ${s.engine}${s.doing === "idle" ? "" : " busy"}`;
+  if ($("state-word")) $("state-word").className = `state-${s.engine}`;
   put($("version"), `Pyroclast ${s.version}`);
   document.title = s.engine === "ready" ? (writing ? `${speed(s.speed)} tokens/s - Pyroclast` : "Pyroclast") : s.engine === "none" ? "Pyroclast" : `${WORDS[s.engine]} - Pyroclast`;
+  put($("strip-name"), s.engine === "none" ? "No model" : nameNow());
+  if ($("strip-live")) {
+    const liveText = s.engine === "none" ? "" : s.engine === "loading" ? (s.stage || "Loading") : s.engine === "crashed" ? "Stopped with an error" : writing && s.speed > 0 ? `Writing ${speed(s.speed)} t/s` : reading ? "Reading prompt" : "Idle";
+    put($("strip-live"), liveText);
+  }
+  if ($("strip-hw")) {
+    const p = s.pc || {};
+    const hwParts = [];
+    if (s.engine === "ready" || s.engine === "loading") {
+      if (p.load != null) hwParts.push(`GPU ${Math.round(p.load)}%`);
+      if (p.hot != null) hwParts.push(`${Math.round(p.hot)} °C`);
+    }
+    put($("strip-hw"), hwParts.join("  "));
+  }
+  if ($("model-menu-label")) {
+    const m = s.engine === "none" || s.engine === "crashed" ? (typeof preferredModel === "function" ? preferredModel() : null) : modelOf(s);
+    const label = m ? m.title : s.engine === "none" || s.engine === "crashed" ? "Select model" : nameNow();
+    put($("model-menu-label"), label);
+  }
+  if ($("chat-ctx")) {
+    const showCtx = s.engine === "ready" && s.ctx > 0 && s.chat > 0 && typeof talk !== "undefined" && talk.length > 0;
+    show($("chat-ctx"), showCtx);
+    if (showCtx) {
+      const pct = Math.min(100, Math.round(100 * s.chat / s.ctx));
+      put($("chat-ctx"), `${count(s.chat)} / ${count(s.ctx)} ctx (${pct}%)`);
+    }
+  }
   if (page !== "status") {
-    put($("strip-name"), s.engine === "none" ? WORDS.none : `${nameNow()}${s.engine === "ready" ? "" : s.engine === "loading" ? ", loading" : ", stopped with an error"}`);
-    put($("strip-read"), readSpeed(l) ? `read ${speed(readSpeed(l))}` : "");
-    put($("strip-write"), writing && s.speed ? `writing ${speed(s.speed)} tokens/s` : l.write ? `write ${speed(l.write[1])} tokens/s` : "");
     if (page === "chat") drawChatState();
     if (page === "settings") drawSave();
     if (page === "models") drawList();
+    if (page === "setup") drawConnect(state);
     return;
   }
   // between two short prompts of an agent it does not say Ready, and not Reading for a blink
-  if (settled("doing", s.engine === "ready" ? s.doing : s.engine, CALM)) {
+  const crashed = s.engine === "crashed";
+  show($("state-word").parentElement, !crashed);
+  if (!crashed && settled("doing", s.engine === "ready" ? s.doing : s.engine, CALM)) {
     put($("state-word"), s.engine === "ready" && s.doing !== "idle" ? (writing ? "Writing" : "Reading") : WORDS[s.engine]);
     put($("state-time"), s.engine === "loading" && s.since != null ? `${s.stage || "Starting"}, ${time(s.since)}` : s.engine === "ready" && s.doing === "writing" ? `${num(s.tokens)} tokens in ${time(s.busy || 0)}` : s.engine === "ready" && s.doing === "reading" ? `the prompt, for ${time(s.busy || 0)}` : s.engine === "ready" && s.up != null ? `running for ${span(s.up)}${s.answers == null ? "" : `, ${num(s.answers)} answer${s.answers === 1 ? "" : "s"}`}` : "");
   }
   const mine = modelOf(s), about = s.engine === "ready" ? [mine && mine.bits ? `${mine.bits}-bit` : null, s.ctx ? `${Math.round(s.ctx / 1024)}K tokens of chat` : null, s.pictures ? "reads pictures" : null, s.slots < 2 && s.active > 1 ? `${s.active - 1} more waiting` : null].filter(x => x) : [];
-  put($("model-about"), about.join(" · ")); show($("model-about"), about.length > 0);
+  put($("model-about"), about.join(", ")); show($("model-about"), about.length > 0);
   put($("model-name"), s.engine === "none" ? (s.name ? "" : "Choose a model to start.") : nameNow());
   put($("model-note"), foreign() ? "It was started in another way, so it cannot be stopped here." : s.engine === "none" && s.name ? `Last time: ${nameNow()}` : s.note || "");
   show($("model-name"), !!$("model-name").textContent);
   show($("model-note"), !!$("model-note").textContent);
   show($("loading"), s.engine === "loading");
-  show($("why"), s.engine === "crashed"); put($("why"), s.why);
-  show($("log"), s.engine === "crashed" && s.log.length > 0); put($("log"), s.log.join("\n"));
+  show($("crash-box"), crashed);
+  show($("why"), crashed && !!s.why); put($("why"), s.why || "");
+  show($("log-wrap"), crashed && s.log.length > 0); put($("log"), s.log.join("\n"));
   const last = modelOf(s), can = !running() && last && last.ok;
   show($("again"), !!can);
   if (can) put($("again"), s.engine === "crashed" ? "Try again" : "Start it");
@@ -303,11 +423,92 @@ function draw() {
   put($("write-text"), writing ? `Now: ${num(s.tokens)} tokens` : l.write ? `Last answer: ${num(l.write[0])} tokens` : "");
 
   drawDetails(s);
-  show($("connect"), s.engine === "ready");
-  put($("address"), `http://127.0.0.1:${s.port}/v1`);
 }
+/// Where other programs reach the model, and the switch for other devices.
+function drawConnect(s) {
+  const m = modelOf(s), can = m && m.ok && !foreign();
+  const ips = network && Array.isArray(network.ips) ? network.ips : [];
+  const live = s.engine === "ready";
+  const loading = s.engine === "loading";
+  const on = live ? !!s.lan : !!(m && m.chosen.lan === "on");
+  $("lan-panel").classList.toggle("live", on);
+  put($("lan-state"), on ? "On" : "Off");
+  showAddresses(on ? ips.map(ip => `http://${ip}:${s.port}/v1`) : [`http://127.0.0.1:${s.port}/v1`]);
+  if (!can) {
+    $("lan-toggle").disabled = true;
+    $("lan-toggle").className = "main small";
+    put($("lan-toggle"), "Enable LAN access");
+    put($("lan-note"), foreign() ? "This model was started in another way." : "Choose a model first.");
+    return;
+  }
+  const canSwitch = live ? !!s.lan_control : !loading && !!can;
+  $("lan-toggle").disabled = !canSwitch;
+  $("lan-toggle").className = on ? "small" : "main small";
+  put($("lan-toggle"), on ? "Disable LAN access" : "Enable LAN access");
+  put($("lan-note"), loading ? "Wait for the model to finish loading." : live && !s.lan_control ? "Started with --bind, which decides this." : on && live && !ips.length ? "This PC has no network address." : on ? "Other devices on your network can use the model." : live ? "Only this PC can use the model." : "Applied the next time the model starts.");
+}
+function showAddresses(urls) {
+  const at = $("lan-address-list"), key = urls.join("|");
+  if (at.dataset.key === key) return;
+  at.dataset.key = key;
+  if (!urls.length) { at.replaceChildren(el("li", "dim", "No LAN address found.")); return; }
+  at.replaceChildren(...urls.map(url => {
+    const copy = button("Copy", "small ghost", () => {});
+    let timer = 0;
+    copy.onclick = async () => {
+      clearTimeout(timer);
+      if (await copyText(url)) {
+        put(copy, "Copied"); toast("Address copied");
+        timer = setTimeout(() => put(copy, "Copy"), 1500);
+      } else {
+        put(copy, "Copy"); toast("");
+        complain("The browser does not let this page copy. Mark the text and press Ctrl+C.");
+      }
+    };
+    return el("li", "", el("code", "", url), copy);
+  }));
+}
+$("lan-toggle").onclick = () => act($("lan-toggle"), async () => {
+  const m = modelOf(state);
+  if (!m) return;
+  const on = $("lan-panel").classList.contains("live");
+  await post("/api/lan", { id: m.id, on: !on });
+  await loadNetwork();
+  await loadModels();
+  await look();
+  toast(!on ? "LAN access enabled" : "LAN access disabled");
+});
 $("stop").onclick = () => act($("stop"), () => post("/api/stop"));
 $("away").onclick = () => act($("away"), () => post("/api/stop"));
+let copyLogTimer = 0;
+if ($("copy-log")) $("copy-log").onclick = async () => {
+  const b = $("copy-log"), txt = $("log") ? $("log").textContent : "";
+  if (!txt) return;
+  clearTimeout(copyLogTimer);
+  if (await copyText(txt)) {
+    put(b, "Copied"); toast("Error log copied");
+    copyLogTimer = setTimeout(() => put(b, "Copy"), 1500);
+  } else {
+    put(b, "Copy");
+    complain("The browser does not let this page copy. Mark the log and press Ctrl+C.");
+  }
+};
+async function loadNetwork() {
+  try { network = await get("/api/network"); draw(); } catch (e) { /* keep what was shown before */ }
+}
+addEventListener("keydown", e => {
+  if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key || "").toLowerCase() !== "k") return;
+  if ($("delete-dialog") && $("delete-dialog").open) return;
+  let target = null;
+  if (page === "chat") {
+    if ($("history") && !$("history").classList.contains("unfolded") && matchMedia("(max-width: 860px)").matches && !$("earlier").hidden) {
+      $("history").classList.add("unfolded"); $("earlier").setAttribute("aria-expanded", "true");
+    }
+    target = $("seek") && !$("seek").hidden ? $("seek") : $("text");
+  } else if (page === "models") target = $("models-search");
+  else if (page === "get") target = $("words");
+  if (target) { e.preventDefault(); target.focus(); }
+});
 
 let looking = false, lost = 0;
 async function look() {
@@ -335,56 +536,191 @@ async function loadModels() {
   if (scanning) waiting = setTimeout(async () => { await loadModels(); if (page === "settings" && !scanning) drawSettings(); }, 700);
 }
 /// What is about to be deleted, { id, look }: first the program says which files that means, and what the button deletes is that list.
-let parting = null;
-async function part(m) {
-  const mine = parting = { id: m.id, look: null };
-  show($("parted"), false); drawList();
-  try { mine.look = await post("/api/models/look", { id: m.id }); } catch (e) { complain(e instanceof TypeError ? GONE : e.message); if (parting === mine) parting = null; }
+let parting = null, partingReturn = null;
+function fillDeleteDialog(m, l) {
+  const d = $("delete-dialog"), filesEl = $("delete-files"), staysEl = $("delete-stays"), warnEl = $("delete-warn"), okBtn = $("delete-confirm");
+  put($("delete-title"), `Delete ${title(m)} from this PC?`);
+  if (!l) {
+    filesEl.replaceChildren(el("li", "dim", "Looking at its files ..."));
+    show(staysEl, false); put(warnEl, ""); okBtn.disabled = true; put(okBtn, "Delete");
+    okBtn.onclick = null;
+    return;
+  }
+  filesEl.replaceChildren(...l.files.map(f => el("li", "", el("span", "", f.name), el("span", "right dim", size(f.bytes)))));
+  show(staysEl, l.stays.length > 0);
+  put(staysEl, l.stays.length ? `Stays, because another model may use it: ${l.stays.join(", ")}` : "");
+  put(warnEl, `${l.runs ? "It is running and will be stopped first. " : ""}This cannot be undone. To have it again you would have to download it again.`);
+  put(okBtn, `Delete ${size(l.bytes)}`); okBtn.disabled = false;
+  okBtn.onclick = () => act(okBtn, async () => {
+    try {
+      await post("/api/models/delete", { id: m.id, ticket: l.ticket });
+      const msg = `${title(m)} was deleted. ${size(l.bytes)} are free again.`;
+      put($("parted"), msg); show($("parted"), true); toast(msg);
+    } finally {
+      parting = null;
+      if (d.open) d.close();
+      await loadModels();
+    }
+  });
+}
+if ($("delete-dialog")) $("delete-dialog").addEventListener("close", () => {
+  parting = null;
+  const confirm = $("delete-confirm"), back = partingReturn;
+  if (confirm) confirm.onclick = null;
+  partingReturn = null;
   drawList();
+  if (back && back.isConnected && typeof back.focus === "function" && !back.closest("[hidden]")) back.focus();
+});
+async function part(m, trigger) {
+  const d = $("delete-dialog"), mine = parting = { id: m.id, look: null };
+  show($("parted"), false);
+  partingReturn = trigger;
+  fillDeleteDialog(m, null);
+  if (!d.open) d.showModal();
+  try {
+    mine.look = await post("/api/models/look", { id: m.id });
+    if (parting !== mine) return;
+    fillDeleteDialog(m, mine.look);
+  } catch (e) {
+    complain(e instanceof TypeError ? GONE : e.message);
+    if (parting === mine) parting = null;
+    d.close();
+  }
 }
-function partBox(m, l) {
-  const box = el("div", "plan parting");
-  if (!l) { box.append(el("p", "dim", "Looking at its files ...")); return box; }
-  const keep = button("Keep it", "", () => { parting = null; drawList(); });
-  box.append(...[el("p", "", el("strong", "", `Delete ${title(m)} from this PC?`)), el("ul", "", ...l.files.map(f => el("li", "", el("span", "", f.name), el("span"), el("span", "right", size(f.bytes))))),
-    l.stays.length ? el("p", "dim", `Stays, because another model may use it: ${l.stays.join(", ")}`) : null,
-    el("p", "off", `${l.runs ? "It is running and will be stopped first. " : ""}This cannot be undone. To have it again you would have to download it again.`),
-    el("p", "buttons", button(`Delete ${size(l.bytes)}`, "danger", e => act(e.target, async () => {
-      try { await post("/api/models/delete", { id: m.id, ticket: l.ticket }); put($("parted"), `${title(m)} was deleted. ${size(l.bytes)} are free again.`); show($("parted"), true); } finally { parting = null; await loadModels(); }
-    })), keep)].filter(x => x));
-  return box;
+let drawn = "", modelsFilter = "all";
+const MODEL_ICONS = {
+  settings: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--surface-1)"/><circle cx="15" cy="12" r="2" fill="var(--surface-1)"/><circle cx="10" cy="18" r="2" fill="var(--surface-1)"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+};
+function modelSvg(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("width", "15");
+  s.setAttribute("height", "15");
+  s.setAttribute("fill", "none");
+  s.setAttribute("stroke", "currentColor");
+  s.setAttribute("stroke-width", "1.6");
+  s.setAttribute("stroke-linecap", "round");
+  s.setAttribute("stroke-linejoin", "round");
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = MODEL_ICONS[name]; // constant trusted literals
+  return s;
 }
-let drawn = "";
+function modelIconBtn(name, label, cls, go) {
+  const b = button("", "bare icon-action " + (cls || ""), go);
+  b.append(modelSvg(name));
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  return b;
+}
+function shortFolder(p) {
+  if (!p) return "";
+  const parts = p.split(/[\\/]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : p;
+}
 /// Only when something has changed, so that the keyboard's place in the list stays.
 function drawList() {
-  const key = JSON.stringify([models, scanning, parting, state && [state.engine, state.own, state.id, state.name]]);
+  const allBtn = $("models-filter-all"), readyBtn = $("models-filter-ready"), searchEl = $("models-search");
+  if (allBtn && !allBtn.dataset.bound) {
+    allBtn.dataset.bound = "1";
+    allBtn.onclick = () => { modelsFilter = "all"; drawList(); };
+  }
+  if (readyBtn && !readyBtn.dataset.bound) {
+    readyBtn.dataset.bound = "1";
+    readyBtn.onclick = () => { modelsFilter = "ready"; drawList(); };
+  }
+  if (searchEl && !searchEl.dataset.bound) {
+    searchEl.dataset.bound = "1";
+    searchEl.addEventListener("input", () => drawList());
+  }
+  if (allBtn) { allBtn.classList.toggle("active", modelsFilter === "all"); allBtn.setAttribute("aria-selected", `${modelsFilter === "all"}`); }
+  if (readyBtn) { readyBtn.classList.toggle("active", modelsFilter === "ready"); readyBtn.setAttribute("aria-selected", `${modelsFilter === "ready"}`); }
+
+  const q = searchEl ? searchEl.value.trim().toLowerCase() : "";
+  const key = JSON.stringify([models, scanning, modelsFilter, q, state && [state.engine, state.own, state.id, state.name]]);
   if (key === drawn) return;
   drawn = key;
+
   const fine = models.filter(m => m.ok).length;
-  put($("scan-text"), scanning ? "Looking for models ..." : models.length ? `${fine} of ${models.length} can run` : "");
+  const totalBytes = models.reduce((acc, m) => acc + (m.bytes || 0), 0);
+  put($("scan-text"), scanning ? "Scanning…" : models.length ? `${fine} of ${models.length} ready, ${size(totalBytes)}` : "");
+
+  const visible = models.filter(m => {
+    if (modelsFilter === "ready" && !m.ok) return false;
+    if (!q) return true;
+    return `${m.title} ${m.quant || ""} ${m.where || ""} ${m.group || ""}`.toLowerCase().includes(q);
+  }).slice().sort((a, b) => (isIt(b) ? 1 : 0) - (isIt(a) ? 1 : 0) || (b.ok ? 1 : 0) - (a.ok ? 1 : 0));
+
   const out = [];
-  let group = "";
-  for (const m of models) {
-    if (m.group !== group) out.push(el("h3", "", group = m.group));
-    const facts = [m.quant || "unknown quantization", m.bits ? `${m.bits}-bit` : null, size(m.bytes), m.ok && m.pictures ? "sees pictures" : null, m.wrote ? `last wrote ${speed(m.wrote)} tokens/s` : null].filter(x => x);
-    const say = m.ok ? (m.fit === "good" ? null : fitLine(m.fit, m.say)) : el("p", "off", m.why);
-    const left = el("div", "", el("h4", "", m.title), el("p", "facts", facts.join("  ·  ")), say, m.detail ? el("p", "where", m.detail) : null, el("p", "where", m.where));
-    const right = el("div", "do");
-    if (m.ok && isIt(m)) {
-      right.append(el("span", "dim", state.engine === "ready" ? "Running" : "Loading"));
-      if (state.own) right.append(button("Stop", "", e => act(e.target, () => post("/api/stop"))));
-    } else if (m.ok && !foreign()) right.append(button(running() ? "Switch to it" : "Start", "main", e => act(e.target, async () => { await post("/api/start", { id: m.id }); location.hash = "#status"; })));
-    if (m.ok && m.who !== "-") right.append(button("Settings", "", () => { which = m.id; location.hash = "#settings"; }));
-    right.append(button("Delete", "", () => part(m)));
-    out.push(el("div", m.ok ? "item" : "item no", left, right, parting && parting.id === m.id ? partBox(m, parting.look) : null));
+  if (foreign()) out.push(el("p", "models-banner dim", "A model started outside this page is currently running. Stop it there before switching here."));
+  if (!visible.length) {
+    out.push(el("p", "models-empty dim", scanning ? "Looking for models…" : models.length ? "No local models match this filter." : "No models found yet. Add a folder below, or download one under Get models."));
+    $("list").replaceChildren(...out);
+    return;
   }
-  if (foreign()) out.unshift(el("p", "dim", "A model is running that was started in another way. Stop it there before you start one here."));
-  if (!models.length && !scanning) out.push(el("p", "", "No models were found. Pyroclast looks for .gguf files in the folders below."));
+
+  out.push(el("div", "models-head-row",
+    el("span", "", "Model"),
+    el("span", "", "Format"),
+    el("span", "num-col", "Size"),
+    el("span", "num-col", "Speed"),
+    el("span", "", "Status"),
+    el("span", "act-col", "")
+  ));
+
+  for (const m of visible) {
+    const active = m.ok && isIt(m);
+    const note = !m.ok ? el("p", "model-row-note warn", m.why)
+      : m.fit && m.fit !== "good" && m.say ? el("p", "model-row-note warn", m.say)
+      : el("p", "model-row-note dim", shortFolder(m.where));
+    if (m.where) note.title = m.where;
+    const identity = el("div", "model-cell-id",
+      familyIcon(offerFamily({ id: m.known || m.name, title: m.title, project: m.where }), m.title),
+      el("div", "model-cell-text",
+        el("strong", "", m.title),
+        note
+      )
+    );
+    const fmt = el("div", "model-cell-fmt",
+      el("span", "fmt-tag", m.quant || "GGUF"),
+      m.bits ? el("span", "dim fmt-sub", `${m.bits}-bit${m.ok && m.pictures ? ", vision" : ""}`) : (m.ok && m.pictures ? el("span", "dim fmt-sub", "vision") : null)
+    );
+    const sz = el("div", "model-cell-num", size(m.bytes));
+    const sp = el("div", "model-cell-num dim", m.wrote ? `${speed(m.wrote)} t/s` : "—");
+    const statusLabel = active ? (state && state.engine === "ready" ? "Running" : "Loading") : m.ok ? "Ready" : "Unsupported";
+    const statusCls = active ? (state && state.engine === "ready" ? "st-running" : "st-loading") : m.ok ? "dim" : "st-warn";
+    const st = el("div", "model-cell-status " + statusCls, statusLabel);
+
+    const actions = el("div", "model-cell-actions");
+    if (active && state.own) {
+      actions.append(button("Stop", "small", e => act(e.target, () => post("/api/stop"))));
+    } else if (m.ok && !active && !foreign()) {
+      actions.append(button(running() ? "Switch" : "Start", "main small", e => act(e.target, async () => { await post("/api/start", { id: m.id }); location.hash = "#status"; })));
+    }
+    if (m.ok && m.who !== "-") actions.append(modelIconBtn("settings", `Settings for ${m.title}`, "", () => { which = m.id; location.hash = "#settings"; }));
+    actions.append(modelIconBtn("trash", `Delete ${m.title}`, "del-btn", e => part(m, e.currentTarget)));
+
+    const row = el("div", "model-row" + (active ? " is-active" : "") + (!m.ok ? " is-off" : ""), identity, fmt, sz, sp, st, actions);
+    row.title = m.where || "";
+    out.push(row);
+  }
   $("list").replaceChildren(...out);
 }
 function drawFolders() {
-  $("folders").replaceChildren(...folders.map(f => el("li", "", f.path, f.there ? "" : " (not there)", f.picked ? " " : "", f.picked ? button("Remove", "small", e => act(e.target, async () => { await post("/api/folder", { path: "" }); await loadModels(); })) : "")));
-  if (!folders.length) $("folders").replaceChildren(el("li", "dim", "There is no folder called models beside Pyroclast."));
+  if (!folders.length) {
+    $("folders").replaceChildren(el("li", "folder-empty dim", "No folders configured yet."));
+    return;
+  }
+  $("folders").replaceChildren(...folders.map(f => {
+    const info = el("div", "folder-item-info",
+      modelSvg("folder"),
+      el("span", "folder-path", f.path),
+      !f.there ? el("span", "folder-missing", "Not found") : null
+    );
+    const remove = f.picked ? modelIconBtn("trash", `Remove ${f.path}`, "del-btn", e => act(e.currentTarget, async () => { await post("/api/folder", { path: "" }); await loadModels(); })) : el("span", "folder-tag", "From startup");
+    return el("li", "folder-item", info, remove);
+  }));
 }
 $("rescan").onclick = () => act($("rescan"), async () => { await post("/api/scan"); await loadModels(); });
 $("folder").onsubmit = e => { e.preventDefault(); if ($("path").value.trim()) act(e.submitter, async () => { await post("/api/folder", { path: $("path").value }); $("path").value = ""; await loadModels(); }); };
@@ -406,44 +742,49 @@ async function drawSettings() {
   put($("set-text"), !m ? (scanning ? "Looking for models ..." : "There is no model yet that can run.") : mine.length ? "" : "There are no settings for this model yet: Pyroclast chooses everything itself.");
   show($("save-row"), mine.length > 0);
   $("options").replaceChildren(...mine.map(o => {
-    const s = el("select"), label = el("label", "", o.label), list = o.values.slice();
+    const s = el(o.typed ? "input" : "select"), label = el("label", "", o.label), list = o.values.slice();
     // a value from the terminal or by hand that is not in the list
     if (values[o.name] && !list.some(v => v[0] === values[o.name])) list.push([values[o.name], values[o.name]]);
     s.id = "option-" + o.name; label.htmlFor = s.id;
-    s.append(...list.map(v => { const x = el("option", "", v[1]); x.value = v[0]; return x; }));
+    if (o.typed) { s.type = "text"; s.placeholder = o.values[0][1]; s.spellcheck = false; s.autocapitalize = "off"; }
+    else s.append(...list.map(v => { const x = el("option", "", v[1]); x.value = v[0]; return x; }));
     s.value = values[o.name];
     const mark = () => s.classList.toggle("set", s.value !== "");
-    s.onchange = () => { values[o.name] = s.value; mark(); put($("saved"), ""); drawSave(); };
+    s.onchange = s.oninput = () => { values[o.name] = s.value.trim(); mark(); put($("saved"), ""); drawSave(); };
     mark();
-    return el("div", "option", label, s, el("p", "", o.what));
+    return el("div", "option", el("div", "option-info", label, el("p", "", o.what)), s);
   }));
   put($("saved"), "");
   drawSave();
 }
 function drawSave() {
-  const m = chosen(), changed = JSON.stringify(values) !== before, live = m && state && state.own && isIt(m);
+  const m = chosen(), prev = JSON.parse(before || "{}"), changedList = Object.keys(values).filter(k => values[k] !== prev[k]), changed = changedList.length > 0, live = m && state && state.own && isIt(m);
   put($("save"), live ? "Save and start again with them" : "Save");
   $("save").disabled = !changed;
   $("reset").disabled = Object.values(values).every(v => !v);
-  if (changed) put($("saved"), live ? "The model has to load again for that." : "");
+  if (changed) put($("saved"), `${changedList.length} ${changedList.length === 1 ? "setting" : "settings"} changed`);
 }
 $("which").onchange = () => { which = $("which").value; drawSettings(); };
-$("reset").onclick = () => { for (const s of document.querySelectorAll("#options select")) if (s.value) { s.value = ""; s.onchange(); } };
+$("reset").onclick = () => { for (const s of document.querySelectorAll("#options select, #options input")) if (s.value) { s.value = ""; s.onchange(); } };
 $("save").onclick = () => act($("save"), async () => {
   const live = state.own && isIt(chosen());
   await post("/api/settings", { id: which, values, restart: live });
   await loadModels();
   await drawSettings();
-  if (live) location.hash = "#status"; else put($("saved"), isIt(chosen()) ? "Saved. They apply the next time the model starts." : "Saved.");
+  if (live) location.hash = "#status";
+  else { const msg = isIt(chosen()) ? "Saved — applies the next time the model starts" : "Saved"; put($("saved"), msg); toast("Settings saved"); }
 });
 
 // ---------------------------------------------------------------- setup check
 async function check() {
-  const MARK = { ok: "✓ OK", look: "! Note", problem: "✕ Problem" };
+  const LABEL = { ok: "OK", look: "Note", problem: "Problem" };
   try {
     const all = await get("/api/checks");
     checked = all; drawSteps();
-    $("checks").replaceChildren(...all.map(c => el("li", c.state, el("span", "mark", MARK[c.state]), el("strong", "", c.name), el("div", "", el("p", "", c.found), c.todo ? el("p", "dim", c.todo) : null))));
+    $("checks").replaceChildren(...all.map(c => {
+      const statusNote = c.state === "ok" ? null : el("span", "check-flag", LABEL[c.state] || c.state);
+      return el("li", c.state, el("strong", "", c.name), el("div", "check-detail", el("p", "", c.found, statusNote ? " " : null, statusNote), c.todo ? el("p", "dim", c.todo) : null));
+    }));
     return all;
   } catch (e) { complain(GONE); }
 }
@@ -485,7 +826,8 @@ async function drawLink() {
   if (l.busy && page === "setup") linkWait = setTimeout(drawLink, 1000);
 }
 $("link-copy").onclick = async () => {
-  try { await navigator.clipboard.writeText($("link-json").textContent); put($("link-copy"), "Copied"); } catch (e) { getSelection().selectAllChildren($("link-json")); put($("link-copy"), "Press Ctrl+C"); }
+  if (await copyText($("link-json").textContent)) { put($("link-copy"), "Copied"); toast("Config copied"); }
+  else { getSelection().selectAllChildren($("link-json")); put($("link-copy"), "Press Ctrl+C"); }
   setTimeout(() => put($("link-copy"), "Copy"), 2000);
 };
 
@@ -551,8 +893,7 @@ function frame(ms) {
   if (ms - at < (still.matches ? 500 : 14)) return;
   const dt = Math.min(.1, (ms - at) / 1000);
   at = ms;
-  glow(still.matches ? 9 : dt);
-  shimmer(dt);
+  if (page === "status") { glow(still.matches ? 9 : dt); shimmer(dt); }
   flow(performance.now());
   if (page === "chat") glide(dt);
   if (page !== "status") return;
@@ -562,6 +903,7 @@ function frame(ms) {
     drawBig(b);
   }
   if (!$("pasts").hidden) for (const o of PASTS) drawPast(o, performance.now() / 1000);
+  if (!$("learnt-panel").hidden) burn(dt);
 }
 
 // ---------------------------------------------------------------- start
@@ -575,7 +917,8 @@ addEventListener("pagehide", () => navigator.sendBeacon("/api/closed"));
 addEventListener("DOMContentLoaded", () => {
   lay();
   turn();
-  if (page !== "models" && page !== "settings") loadModels();
+  if (!["models", "get", "settings"].includes(page)) loadModels();
+  loadNetwork();
   run();
   requestAnimationFrame(frame);
 });

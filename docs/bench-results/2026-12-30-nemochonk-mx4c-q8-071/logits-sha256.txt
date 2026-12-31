@@ -1,0 +1,7 @@
+base decode  c5f6771abb81d1e1ec6fc7021abf26e6065e0ce0b40b518d80b9a7ac01f0a545
+opt  decode  c5f6771abb81d1e1ec6fc7021abf26e6065e0ce0b40b518d80b9a7ac01f0a545
+base prefill 9dc740c15ce7988450896a992bdc38be8e3538c93af82fca3d5420f78afb6d04
+opt  prefill 9dc740c15ce7988450896a992bdc38be8e3538c93af82fca3d5420f78afb6d04
+cmp decode: identical (0 differing bytes)
+cmp prefill: identical (0 differing bytes)
+Commands: logits --draft off --swaps 0 --prefill-cpu-cost 1 --ctx 524288 --reserve 4 --ids ids4096.txt --from 4032

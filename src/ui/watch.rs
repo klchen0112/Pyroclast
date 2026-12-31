@@ -26,6 +26,24 @@ pub fn ask(port: u16, path: &str) -> Option<String> {
 pub fn ours(health: &str) -> Option<J> { J::parse(health).ok().filter(|h| h.get("engine").and_then(J::str) == Some("pyroclast")) }
 pub fn connect(port: u16) -> Option<TcpStream> { TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(300)).ok() }
 
+/// Asks the running engine to open or close LAN access. Only the UI process on this PC can call this.
+pub fn set_lan(ui: &Ui, on: bool) -> Result<(), String> {
+    let port = ui.engine[0];
+    let mut s = connect(port).ok_or("No model is running.")?;
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
+    s.set_write_timeout(Some(Duration::from_secs(3))).ok();
+    let body = format!("{{\"on\":{on}}}");
+    s.write_all(format!("POST /_pyroclast/lan HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).map_err(|e| e.to_string())?;
+    let mut b = vec![];
+    let _ = s.take(1 << 20).read_to_end(&mut b);
+    let text = String::from_utf8_lossy(&b);
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let code = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<u16>().ok()).unwrap_or(0);
+    if code == 200 { let mut s = ui.seen.lock().unwrap(); (s.lan, s.switched) = (on, s.switched + 1); return Ok(()); }
+    let why = J::parse(body).ok().and_then(|j| j.get("error").and_then(|e| e.get("message")).and_then(J::str).map(|x| x.to_string())).unwrap_or_else(|| format!("LAN access could not be switched ({code})."));
+    Err(why)
+}
+
 /// The last speeds of a model. `read`: new tokens, all tokens of the prompt, seconds; `write`: tokens, tokens per second; `long`: reading
 /// speed of the last prompt with 1,000 or more new tokens; with several agents, who write between its portions, that of the portions.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -83,17 +101,38 @@ pub struct Seen {
     pub up: bool, pub ready: bool, pub name: String, version: String, sees: bool, ctx: usize, fit: usize, experts: usize,
     doing: &'static str, began: Option<Instant>, first: f64, total: f64, active: usize, queued: usize, slots: usize, agents: Vec<Agent>,
     prompt: Option<[f64; 4]>, // of the one being read: tokens known, all, known from before, milliseconds so far
+    knows: Marks, // seconds and tokens of that prompt, for its speed right now
     marks: Marks, paces: HashMap<usize, Marks>, raw: Option<J>, last: Speeds, chat: usize,
     pc: Pc,
     /// which process `log` and `from` are about; `mine`: it has given our logs folder its lines
     pid: Option<u32>, mine: bool,
     /// a script or a terminal started it, but from this very program: then the page may stop it too
     same: bool, from: Option<SystemTime>, log: Log,
+    lan: bool, lan_control: bool,
+    /// How often this page has switched `lan`: a status asked for before that is out of date.
+    switched: u32,
     prompts: (f64, f64), // tokens read, and tokens that were still there
     most: f64, least: f64, // bytes: the most it had on the card, the least it had in RAM as graphics memory
     count: Option<(f64, f64)>, // /stats "read": tokens and milliseconds so far
     quick: Option<f64>, // a prompt that was read between two looks
     past: VecDeque<Past>, // the last minute
+    learnt: Option<Learnt>,
+}
+/// Which experts the chats use, if the engine counts that: see src/habit.rs. `fire`: four numbers for every layer, none above `experts`.
+#[derive(Clone, PartialEq, Debug)]
+struct Learnt { tokens: f64, experts: usize, there: Option<[f64; 2]>, fire: Vec<[usize; 4]> }
+impl Learnt {
+    fn of(j: &J) -> Option<Learnt> {
+        let experts = j.get("experts")?.num()? as usize;
+        let fire = j.get("fire")?.arr().iter().map(|l| <[usize; 4]>::try_from(l.arr().iter().filter_map(J::num).map(|x| x as usize).collect::<Vec<_>>()).ok().filter(|l| l.iter().all(|&x| x <= experts))).collect::<Option<Vec<_>>>()?;
+        if experts == 0 || fire.is_empty() || fire.len() > 1000 { return None; }
+        let there = j.get("there").and_then(|t| <[f64; 2]>::try_from(t.arr().iter().filter_map(J::num).collect::<Vec<_>>()).ok());
+        Some(Learnt { tokens: j.get("tokens")?.num()?, experts, there, fire })
+    }
+    fn json(&self) -> String {
+        let fire: Vec<String> = self.fire.iter().map(|f| format!("[{},{},{},{}]", f[0], f[1], f[2], f[3])).collect();
+        format!("{{\"tokens\":{:.0},\"experts\":{},\"there\":{},\"fire\":[{}]}}", self.tokens, self.experts, self.there.map_or("null".into(), |t| format!("[{:.3},{:.3}]", t[0], t[1])), fire.join(","))
+    }
 }
 /// A moment. `read` and `write`: tokens per second, 0 if there was none; None: it was reading or writing, but the speed is not known yet.
 struct Past { at: Instant, reads: bool, read: Option<f64>, write: Option<f64> }
@@ -107,6 +146,7 @@ impl Seen {
         self.up = true;
         self.ready = s("status") == "ok";
         (self.version, self.sees, self.ctx, self.fit, self.experts) = (s("version"), h.get("vision").is_some_and(J::is_true), n("max_ctx"), n("vram_experts"), n("total_experts"));
+        (self.lan, self.lan_control) = (h.get("lan").is_some_and(J::is_true), h.get("lan_control").is_some_and(J::is_true));
     }
     /// Takes /stats. Whether there are new last speeds.
     fn stats(&mut self, s: &J) -> bool {
@@ -122,12 +162,14 @@ impl Seen {
             self.marks.clear();
         }
         self.total = total;
-        self.prompt = s.get("prompt").and_then(|p| <[f64; 4]>::try_from(p.arr().iter().filter_map(J::num).collect::<Vec<_>>()).ok());
+        self.learnt = s.get("learnt").and_then(Learnt::of);
+        let before = std::mem::replace(&mut self.prompt, s.get("prompt").and_then(|p| <[f64; 4]>::try_from(p.arr().iter().filter_map(J::num).collect::<Vec<_>>()).ok()));
+        self.follow(before);
         // reading is counted after every portion of a prompt, with one chat that is the whole prompt
         if let Some([tokens, ms]) = s.get("read").map(|r| r.arr().iter().filter_map(J::num).collect::<Vec<_>>()).as_deref() {
             let (new, took) = self.count.replace((*tokens, *ms)).map_or((0.0, 0.0), |c| (tokens - c.0, ms - c.1));
             // a follow-up of a few tokens says nothing about the speed
-            if new >= 20.0 && took > 0.0 { let v = new / took * 1000.0; if self.slots > 1 && new >= 1000.0 { self.last.long = v; } if !self.know_read(v) { self.quick = Some(v); } }
+            if new >= 20.0 && took > 0.0 { let v = new / took * 1000.0; if self.slots > 1 && new >= 1000.0 { self.last.long = v; } if !self.know_read(v) && !self.past.back().is_some_and(|p| p.reads) { self.quick = Some(v); } }
         }
         if doing == "writing" { mark(&mut self.marks, now, total); }
         self.agents = s.get("agents").map_or(vec![], |a| a.arr().iter().map(|a| {
@@ -150,6 +192,7 @@ impl Seen {
             self.same = pid.is_some_and(super::pc::is_us);
             self.past.clear();
             (self.count, self.quick) = (None, None);
+            self.knows.clear();
         }
         self.from = from;
         if pid.is_none() { return; }
@@ -164,12 +207,20 @@ impl Seen {
         let write = if self.doing == "writing" { steady(&self.marks) } else { Some(0.0) };
         if let Some(v) = write { self.know(v); }
         let reads = self.doing == "reading" || self.agents.iter().any(|a| a.state == "reading");
-        let read = self.quick.take().or(if reads { None } else { Some(0.0) });
+        let now = if reads { steady(&self.knows) } else { None };
+        if let Some(v) = now { self.know_read(v); }
+        let read = self.quick.take().or(if reads { now } else { Some(0.0) });
         self.past.push_back(Past { at: Instant::now(), reads, read, write });
+    }
+    /// Notes how far the prompt is. `before`: what was said of it last time. Its own clock counts, which stands still between two portions.
+    fn follow(&mut self, before: Option<[f64; 4]>) {
+        let Some([known, all, had, ms]) = self.prompt else { self.knows.clear(); return };
+        if before.is_none_or(|b| b[1] != all || b[2] != had || b[3] > ms) { self.knows.clear(); } // another one
+        if ms > 0.0 && self.knows.back().is_none_or(|k| ms / 1000.0 > k.0) { mark(&mut self.knows, ms / 1000.0, known); }
     }
     /// The beginning of an answer gets the speed that was measured over it.
     fn know(&mut self, v: f64) { for p in self.past.iter_mut().rev().take_while(|p| p.write.is_none()) { p.write = Some(v); } }
-    /// The same for a portion of a prompt. False if nobody saw it being read.
+    /// The same for a prompt, or a portion of one. False if there was nothing without a speed.
     fn know_read(&mut self, v: f64) -> bool {
         let mut any = false;
         for p in self.past.iter_mut().rev().take_while(|p| p.read.is_none()) { p.read = Some(v); any = true; }
@@ -203,7 +254,7 @@ pub fn run(ui: &Ui) {
     loop {
         let watched = ui.asked.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(5));
         let (serial, own_pid) = { let o = ui.own.lock().unwrap(); (o.serial, matches!(o.phase, Phase::Loading | Phase::Ready).then_some(o.pid)) };
-        let (ready, up, known) = { let s = ui.seen.lock().unwrap(); (s.ready, s.up, s.pid) };
+        let (ready, up, known, switched) = { let s = ui.seen.lock().unwrap(); (s.ready, s.up, s.pid, s.switched) };
         let port = ui.engine[0];
         let health = if n % 8 == 0 || !ready { Some(ask(port, "/health").and_then(|b| ours(&b))) } else { None };
         let stats = if ready || matches!(&health, Some(Some(h)) if h.get("status").and_then(J::str) == Some("ok")) { ask(port, "/stats").and_then(|b| J::parse(&b).ok()) } else { None };
@@ -223,7 +274,7 @@ pub fn run(ui: &Ui) {
         // what was asked before a new start says nothing about the new engine
         if own.serial == serial {
             match &health {
-                Some(Some(h)) => { let name = h.get("model").and_then(J::str).unwrap_or("").to_string(); seen.become_(ui, &name); seen.health(h); }
+                Some(Some(h)) => { let name = h.get("model").and_then(J::str).unwrap_or("").to_string(); let lan = (seen.switched != switched).then_some(seen.lan); seen.become_(ui, &name); seen.health(h); if let Some(on) = lan { seen.lan = on; } }
                 Some(None) => gone(&mut seen),
                 None if stats.is_none() => gone(&mut seen), // it answered before: ask for its health next time
                 None => {}
@@ -247,7 +298,7 @@ pub fn run(ui: &Ui) {
         std::thread::sleep(Duration::from_millis(if watched { 350 } else { 2000 }));
     }
 }
-pub fn gone(s: &mut Seen) { (s.up, s.ready, s.doing, s.active, s.queued, s.raw, s.chat) = (false, false, "idle", 0, 0, None, 0); s.agents.clear(); s.marks.clear(); s.prompt = None; (s.pid, s.same, s.from, s.prompts) = (None, false, None, (0.0, 0.0)); }
+pub fn gone(s: &mut Seen) { (s.up, s.ready, s.doing, s.active, s.queued, s.raw, s.chat) = (false, false, "idle", 0, 0, None, 0); s.agents.clear(); s.marks.clear(); s.knows.clear(); s.prompt = None; (s.pid, s.same, s.from, s.prompts, s.lan, s.lan_control) = (None, false, None, (0.0, 0.0), false, false); }
 
 /// GiB of graphics memory in use and in all.
 fn vram(ui: &Ui) -> Option<(f64, f64)> {
@@ -277,11 +328,12 @@ pub fn state(ui: &Ui) -> String {
     let lines = |l: Vec<String>| l.iter().map(|x| q(x)).collect::<Vec<_>>().join(",");
     let secs = |t: Option<Instant>| t.map_or("null".into(), |t| format!("{:.1}", t.elapsed().as_secs_f64()));
     let stage = s.log.stage.unwrap_or("Starting");
-    let mut o = format!("{{\"ui\":\"pyroclast\",\"version\":{},\"port\":{},\"engine\":\"{engine}\",\"own\":{},\"id\":{},\"name\":{},", q(crate::VERSION), ui.engine[0], ours || s.theirs().is_some(), q(&id), q(&name));
+    let mut o = format!("{{\"ui\":\"pyroclast\",\"version\":{},\"port\":{},\"lan\":{},\"lan_control\":{},\"engine\":\"{engine}\",\"own\":{},\"id\":{},\"name\":{},", q(crate::VERSION), ui.engine[0], if live { s.lan } else { false }, if live { s.lan_control } else { false }, ours || s.theirs().is_some(), q(&id), q(&name));
     o += &format!("\"since\":{},\"stage\":{},\"why\":{},\"note\":{},\"log\":[{}],", if ours { secs(Some(own.since)) } else { "null".into() }, if engine == "loading" { q(stage) } else { "null".into() },
         q(if crashed { &own.why } else { "" }), q(if ours || crashed { &own.note } else { "" }), if crashed { lines(keeper::last_words(&ui.root)) } else { String::new() });
     o += &format!("\"engine_version\":{},\"pictures\":{},\"ctx\":{},\"fit\":{},\"experts\":{},", q(if live { &s.version } else { "" }), live && s.sees, if live { some(s.ctx) } else { "null".into() }, s.fit, s.experts);
     o += &format!("\"doing\":\"{doing}\",\"busy\":{},\"speed\":{:.1},\"tokens\":{},\"active\":{},\"queued\":{},\"slots\":{},\"agents\":[{}],\"prompt\":{},\"chat\":{},", if doing == "idle" { "null".into() } else { secs(s.began) }, if doing == "writing" { steady(&s.marks).unwrap_or(0.0) } else { 0.0 }, (s.total - s.first).max(0.0), s.active, s.queued, s.slots.max(1), if live { agents.join(",") } else { String::new() }, s.prompt.filter(|_| live).map_or("null".into(), |p| format!("[{},{},{},{:.2}]", p[0], p[1], p[2], p[3] / 1000.0)), if live { some(s.chat) } else { "null".into() });
+    o += &format!("\"learnt\":{},", s.learnt.as_ref().filter(|_| live).map_or("null".into(), Learnt::json));
     o += &format!("\"last\":{},\"ram\":{},", s.last.json(), s.pc.ram.map_or("null".into(), |r| format!("[{},{}]", r.1.saturating_sub(r.0), r.1)));
     // ---- the card, the processor, what the model does with them
     let n = &s.pc.now;
@@ -308,6 +360,49 @@ pub fn state(ui: &Ui) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn only_a_real_fire_is_shown() {
+        let of = |t: &str| Learnt::of(&J::parse(t).unwrap());
+        let l = of(r#"{"tokens":300,"experts":8,"there":[0.94,0.87],"fire":[[1,2,3,8],[0,0,0,0]]}"#).unwrap();
+        assert_eq!((l.tokens, l.experts, l.there, l.fire.len()), (300.0, 8, Some([0.94, 0.87]), 2));
+        assert_eq!(of(&l.json()), Some(l));
+        for bad in [r#"{"tokens":3,"experts":8,"fire":[[1,2,3]]}"#, r#"{"tokens":3,"experts":8,"fire":[[1,2,3,9]]}"#, r#"{"tokens":3,"experts":0,"fire":[[0,0,0,0]]}"#, r#"{"tokens":3,"experts":8,"fire":[]}"#, r#"{"experts":8,"fire":[[1,2,3,8]]}"#] { assert_eq!(of(bad), None, "{bad}"); }
+        assert!(Learnt::of(&J::parse("null").unwrap()).is_none());
+    }
+    #[test] fn a_long_prompt_shows_its_speed_while_it_is_read() {
+        let mut s = Seen::default();
+        // `prompt`: known, all, known from before, milliseconds; `read`: tokens and milliseconds of all that were read
+        let look = |s: &mut Seen, prompt: &str, read: (u32, u32)| {
+            s.stats(&J::parse(&format!(r#"{{"active":{},"decoding":0,"slots":1,"queued":0,"agents":[],"prompt":{prompt},"tokens_total":0,"read":[{},{}],"last":null,"now":1.0}}"#, (prompt != "null") as u32, read.0, read.1)).unwrap());
+            s.remember();
+        };
+        let near = |p: &Past, v: f64| p.read.is_some_and(|r| (r - v).abs() < 1.0);
+        look(&mut s, "null", (5000, 2000));
+        // 2,000 tokens per second, after 1,000 that were there
+        for i in 0..8 {
+            look(&mut s, &format!("[{},90000,1000,{}]", 1000 + i * 800, i * 400), (5000, 2000));
+            // the first second has no speed of its own, then it gets the one that was measured over it
+            assert!(s.past.iter().skip(1).all(|p| p.reads && if i < 4 { p.read.is_none() } else { near(p, 2000.0) }), "{i}");
+        }
+        // no news between two looks: the speed stays
+        look(&mut s, "[6600,90000,1000,2800]", (5000, 2000));
+        assert!(near(s.past.back().unwrap(), 2000.0));
+        // it gets slower, and what was shown before stays as it was
+        for i in 1..6 { look(&mut s, &format!("[{},90000,1000,{}]", 6600 + i * 400, 2800 + i * 400), (5000, 2000)); }
+        assert!(near(s.past.back().unwrap(), 1000.0) && near(&s.past[5], 2000.0));
+        // its end is no peak of its own
+        look(&mut s, "null", (94000, 60000));
+        assert_eq!(s.past.back().unwrap().read, Some(0.0));
+        // another one right after it begins anew, and a short one gets its speed at the end as ever
+        look(&mut s, "[50000,90000,1000,40000]", (94000, 60000)); look(&mut s, "[60000,90000,1000,41000]", (94000, 60000));
+        assert!(near(s.past.back().unwrap(), 10000.0));
+        look(&mut s, "[2300,3000,2000,100]", (184000, 100000));
+        assert_eq!(s.past.back().unwrap().read, None);
+        look(&mut s, "null", (185000, 100500));
+        assert!(near(&s.past[s.past.len() - 2], 2000.0) && s.past.back().unwrap().read == Some(0.0));
+        // one between two looks is still seen
+        look(&mut s, "null", (185300, 100600));
+        assert!(near(s.past.back().unwrap(), 3000.0));
+    }
     #[test] fn reads_what_the_server_says() {
         let mut s = Seen::default();
         s.health(&J::parse(r#"{"status":"loading","engine":"pyroclast","version":"1","model":"M","vision":false,"max_ctx":0}"#).unwrap());

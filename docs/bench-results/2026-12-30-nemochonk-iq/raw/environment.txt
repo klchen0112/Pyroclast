@@ -1,0 +1,55 @@
+date: 2026-12-30T18:08:11Z
+base_commit: 26b56d09318ab3937dcf25f951b3503c19a00c16
+kernel: 7.3.11-arch1-2
+os: PRETTY_NAME="Arch Linux"
+cpu: CPU(s): 12
+Model name: AMD Ryzen 5 7500X3D 6-Core Processor
+Thread(s) per core: 2
+Core(s) per socket: 6
+NUMA node0 CPU(s): 0-11
+ram: Mem:            61Gi       3.2Gi        52Gi       520Mi       7.0Gi        58Gi
+rustc: rustc 1.101.0 (4fe83d837 2026-12-22) (Arch Linux rust 1:1.101.0-1)
+rocm: 10.2.0
+model: /home/pavel/Documents/Strata/models/nemochonk/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf
+model_size_bytes: 39965122144
+gpu:
+GPU: 0
+    ASIC:
+        MARKET_NAME: AMD Radeon RX 7900 XTX
+        VENDOR_ID: 0x1002
+        VENDOR_NAME: Advanced Micro Devices Inc. [AMD/ATI]
+        SUBVENDOR_ID: 0x1462
+        DEVICE_ID: 0x744c
+        SUBSYSTEM_ID: 0x5200
+        REV_ID: 0xc8
+        CHIP_REV_ID: 0x00
+        EXTERNAL_REV_ID: 0x01
+        ASIC_SERIAL: 0x1FAEC950115E3212
+        OAM_ID: N/A
+        PHYSICAL_ACC_ID: N/A
+        NUM_COMPUTE_UNITS: 96
+        TARGET_GRAPHICS_VERSION: gfx1100
+        FLAGS: 24
+    VRAM:
+        TYPE: GDDR6
+        VENDOR: SAMSUNG
+        SIZE: 24560 MB
+        BIT_WIDTH: 384
+        MAX_BANDWIDTH: N/A 
+
+GPU: 1
+    ASIC:
+        MARKET_NAME: AMD Ryzen 5 7500X3D 6-Core Processor
+        VENDOR_ID: 0x1002
+        VENDOR_NAME: Advanced Micro Devices Inc. [AMD/ATI]
+        SUBVENDOR_ID: 0x1458
+        DEVICE_ID: 0x164e
+        SUBSYSTEM_ID: 0xd000
+        REV_ID: 0xcb
+        CHIP_REV_ID: 0x01
+        EXTERNAL_REV_ID: 0x02
+        ASIC_SERIAL: N/A
+        OAM_ID: N/A
+        PHYSICAL_ACC_ID: N/A
+        NUM_COMPUTE_UNITS: 2
+        TARGET_GRAPHICS_VERSION: gfx1036

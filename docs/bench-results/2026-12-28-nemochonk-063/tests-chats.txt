@@ -1,0 +1,15 @@
+2 chats, rows and positions [(1, 5), (1, 3000)]: same bits
+3 chats, rows and positions [(3, 5), (1, 3000), (2, 2046)]: same bits
+4 chats, rows and positions [(1, 3000), (4, 100), (1, 0), (2, 3007)]: same bits
+2 chats, rows and positions [(4, 700), (4, 3000)]: same bits
+8 chats, rows and positions [(1, 0), (1, 1), (1, 2047), (1, 2048), (1, 3000), (1, 9), (1, 4000), (1, 31)]: same bits
+3 chats, rows and positions [(1, 5), (2, 100), (4, 250)]: same bits
+chats-test: PASS
+2 chats, rows and positions [(1, 5), (1, 6000)]: same bits
+3 chats, rows and positions [(3, 5), (1, 6000), (2, 2050)]: same bits
+4 chats, rows and positions [(1, 6000), (3, 100), (1, 0), (1, 6007)]: same bits
+2 chats, rows and positions [(3, 701), (3, 6000)]: same bits
+6 chats, rows and positions [(1, 0), (1, 3), (1, 2047), (1, 2051), (1, 6003), (1, 9)]: same bits
+2 chats, rows and positions [(2, 40), (2, 1023)]: same bits
+chats-test: PASS
+Warning: Resource leak detected by SharedSignalPool, 1002 Signals leaked.

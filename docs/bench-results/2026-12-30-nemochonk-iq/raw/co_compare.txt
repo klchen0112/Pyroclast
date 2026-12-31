@@ -1,0 +1,207 @@
+=== nemochonk ===
+  total_opt=293, unchanged_metrics=277, changed=0, added=16
+  SPILLS (24):
+    d_choose_t6: vgpr=256 sgpr=54 vspill=10 sspill=0
+    d_ffn2_mx_t1: vgpr=73 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t2: vgpr=107 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t3: vgpr=139 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t4: vgpr=171 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t5: vgpr=203 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t6: vgpr=235 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t7: vgpr=178 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t8: vgpr=178 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t1: vgpr=73 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t2: vgpr=107 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t3: vgpr=139 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t4: vgpr=171 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t5: vgpr=203 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t6: vgpr=235 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t7: vgpr=178 sgpr=107 vspill=0 sspill=14
+    d_ffn2_t8: vgpr=178 sgpr=107 vspill=0 sspill=14
+    d_router_t6: vgpr=256 sgpr=22 vspill=8 sspill=0
+    p_dot_tiles: vgpr=253 sgpr=21 vspill=32 sspill=0
+    p_dot_tiles_s: vgpr=253 sgpr=31 vspill=44 sspill=0
+    p_sift: vgpr=256 sgpr=32 vspill=24 sspill=0
+    p_sift_few: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_few_l: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_l: vgpr=256 sgpr=33 vspill=25 sspill=0
+  NEW d_ffn2_col4_t1: vgpr=78 sgpr=50 vspill=0 sspill=0 lds=35904
+  NEW d_ffn2_col4_t2: vgpr=106 sgpr=50 vspill=0 sspill=0 lds=35968
+  NEW d_ffn2_col4_t3: vgpr=138 sgpr=56 vspill=0 sspill=0 lds=36032
+  NEW d_ffn2_col4_t4: vgpr=170 sgpr=56 vspill=0 sspill=0 lds=36096
+  NEW d_ffn2_col4_t5: vgpr=202 sgpr=56 vspill=0 sspill=0 lds=36160
+  NEW d_ffn2_col4_t6: vgpr=234 sgpr=56 vspill=0 sspill=0 lds=36224
+  NEW d_ffn2_col4_t7: vgpr=177 sgpr=56 vspill=0 sspill=0 lds=36288
+  NEW d_ffn2_col4_t8: vgpr=177 sgpr=56 vspill=0 sspill=0 lds=36352
+  NEW d_ffn2_mx_t1: vgpr=73 sgpr=107 vspill=0 sspill=14 lds=35904
+  NEW d_ffn2_mx_t2: vgpr=107 sgpr=107 vspill=0 sspill=14 lds=35968
+  NEW d_ffn2_mx_t3: vgpr=139 sgpr=107 vspill=0 sspill=14 lds=36032
+  NEW d_ffn2_mx_t4: vgpr=171 sgpr=107 vspill=0 sspill=14 lds=36096
+  NEW d_ffn2_mx_t5: vgpr=203 sgpr=107 vspill=0 sspill=14 lds=36160
+  NEW d_ffn2_mx_t6: vgpr=235 sgpr=107 vspill=0 sspill=14 lds=36224
+  NEW d_ffn2_mx_t7: vgpr=178 sgpr=107 vspill=0 sspill=14 lds=36288
+  NEW d_ffn2_mx_t8: vgpr=178 sgpr=107 vspill=0 sspill=14 lds=36352
+=== nemochonka ===
+  total_opt=293, unchanged_metrics=277, changed=0, added=16
+  SPILLS (32):
+    d_choose_t6: vgpr=256 sgpr=54 vspill=8 sspill=0
+    d_ffn2_col4_t1: vgpr=200 sgpr=107 vspill=0 sspill=106
+    d_ffn2_col4_t2: vgpr=200 sgpr=107 vspill=0 sspill=106
+    d_ffn2_col4_t3: vgpr=200 sgpr=107 vspill=0 sspill=108
+    d_ffn2_col4_t4: vgpr=200 sgpr=107 vspill=0 sspill=107
+    d_ffn2_col4_t5: vgpr=218 sgpr=107 vspill=0 sspill=110
+    d_ffn2_col4_t6: vgpr=200 sgpr=107 vspill=0 sspill=107
+    d_ffn2_col4_t7: vgpr=200 sgpr=107 vspill=0 sspill=107
+    d_ffn2_col4_t8: vgpr=200 sgpr=107 vspill=0 sspill=107
+    d_ffn2_mx_t1: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_mx_t2: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_mx_t3: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_mx_t4: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_mx_t5: vgpr=218 sgpr=107 vspill=0 sspill=96
+    d_ffn2_mx_t6: vgpr=200 sgpr=107 vspill=0 sspill=95
+    d_ffn2_mx_t7: vgpr=200 sgpr=107 vspill=0 sspill=95
+    d_ffn2_mx_t8: vgpr=200 sgpr=107 vspill=0 sspill=95
+    d_ffn2_t1: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_t2: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_t3: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_t4: vgpr=200 sgpr=107 vspill=0 sspill=96
+    d_ffn2_t5: vgpr=218 sgpr=107 vspill=0 sspill=96
+    d_ffn2_t6: vgpr=200 sgpr=107 vspill=0 sspill=95
+    d_ffn2_t7: vgpr=200 sgpr=107 vspill=0 sspill=95
+    d_ffn2_t8: vgpr=200 sgpr=107 vspill=0 sspill=95
+    d_router_t6: vgpr=256 sgpr=38 vspill=10 sspill=0
+    p_dot_tiles: vgpr=253 sgpr=21 vspill=32 sspill=0
+    p_dot_tiles_s: vgpr=253 sgpr=31 vspill=44 sspill=0
+    p_sift: vgpr=256 sgpr=32 vspill=24 sspill=0
+    p_sift_few: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_few_l: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_l: vgpr=256 sgpr=33 vspill=25 sspill=0
+  NEW d_ffn2_col4_t1: vgpr=200 sgpr=107 vspill=0 sspill=106 lds=36928
+  NEW d_ffn2_col4_t2: vgpr=200 sgpr=107 vspill=0 sspill=106 lds=36992
+  NEW d_ffn2_col4_t3: vgpr=200 sgpr=107 vspill=0 sspill=108 lds=37056
+  NEW d_ffn2_col4_t4: vgpr=200 sgpr=107 vspill=0 sspill=107 lds=37120
+  NEW d_ffn2_col4_t5: vgpr=218 sgpr=107 vspill=0 sspill=110 lds=37184
+  NEW d_ffn2_col4_t6: vgpr=200 sgpr=107 vspill=0 sspill=107 lds=37248
+  NEW d_ffn2_col4_t7: vgpr=200 sgpr=107 vspill=0 sspill=107 lds=37312
+  NEW d_ffn2_col4_t8: vgpr=200 sgpr=107 vspill=0 sspill=107 lds=37376
+  NEW d_ffn2_mx_t1: vgpr=200 sgpr=107 vspill=0 sspill=96 lds=36928
+  NEW d_ffn2_mx_t2: vgpr=200 sgpr=107 vspill=0 sspill=96 lds=36992
+  NEW d_ffn2_mx_t3: vgpr=200 sgpr=107 vspill=0 sspill=96 lds=37056
+  NEW d_ffn2_mx_t4: vgpr=200 sgpr=107 vspill=0 sspill=96 lds=37120
+  NEW d_ffn2_mx_t5: vgpr=218 sgpr=107 vspill=0 sspill=96 lds=37184
+  NEW d_ffn2_mx_t6: vgpr=200 sgpr=107 vspill=0 sspill=95 lds=37248
+  NEW d_ffn2_mx_t7: vgpr=200 sgpr=107 vspill=0 sspill=95 lds=37312
+  NEW d_ffn2_mx_t8: vgpr=200 sgpr=107 vspill=0 sspill=95 lds=37376
+=== nemochonki ===
+  total_opt=293, unchanged_metrics=256, changed=21, added=16
+  SPILLS (16):
+    d_choose_t6: vgpr=256 sgpr=54 vspill=10 sspill=0
+    d_ffn2_mx_t1: vgpr=76 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t2: vgpr=107 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t3: vgpr=143 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t4: vgpr=177 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t5: vgpr=211 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t6: vgpr=235 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t7: vgpr=179 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t8: vgpr=179 sgpr=107 vspill=0 sspill=14
+    d_router_t6: vgpr=256 sgpr=22 vspill=8 sspill=0
+    p_dot_tiles: vgpr=253 sgpr=21 vspill=32 sspill=0
+    p_dot_tiles_s: vgpr=253 sgpr=31 vspill=44 sspill=0
+    p_sift: vgpr=256 sgpr=32 vspill=24 sspill=0
+    p_sift_few: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_few_l: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_l: vgpr=256 sgpr=33 vspill=25 sspill=0
+  DIFF d_ffn2_t1: vgpr 255->136 sgpr 107->34 vspill 0->0 sspill 18->0 lds 37632->1664
+  DIFF d_ffn2_t2: vgpr 255->136 sgpr 107->34 vspill 0->0 sspill 18->0 lds 37888->1792
+  DIFF d_ffn2_t3: vgpr 255->142 sgpr 107->34 vspill 0->0 sspill 19->0 lds 38144->1920
+  DIFF d_ffn2_t4: vgpr 255->176 sgpr 107->34 vspill 0->0 sspill 19->0 lds 38400->2048
+  DIFF d_ffn2_t5: vgpr 255->210 sgpr 107->34 vspill 0->0 sspill 19->0 lds 38656->2176
+  DIFF d_ffn2_t6: vgpr 255->234 sgpr 107->34 vspill 0->0 sspill 19->0 lds 38912->2304
+  DIFF d_ffn2_t7: vgpr 255->178 sgpr 107->34 vspill 0->0 sspill 19->0 lds 39168->2432
+  DIFF d_ffn2_t8: vgpr 255->178 sgpr 107->34 vspill 0->0 sspill 19->0 lds 39424->2560
+  DIFF d_gemv_4096_t1: vgpr 50->68 sgpr 18->30 vspill 0->0 sspill 0->0 lds 64->128
+  DIFF d_gemv_4096_t2: vgpr 106->106 sgpr 18->30 vspill 0->0 sspill 0->0 lds 128->256
+  DIFF d_gemv_4096_t3: vgpr 138->142 sgpr 18->30 vspill 0->0 sspill 0->0 lds 192->384
+  DIFF d_gemv_4096_t4: vgpr 170->176 sgpr 18->30 vspill 0->0 sspill 0->0 lds 256->512
+  DIFF d_gemv_4096_t5: vgpr 202->210 sgpr 18->30 vspill 0->0 sspill 0->0 lds 320->640
+  DIFF d_gemv_4096_t6: vgpr 234->234 sgpr 18->38 vspill 0->0 sspill 0->0 lds 384->768
+  DIFF d_gemv_4096_t7: vgpr 177->178 sgpr 20->34 vspill 0->0 sspill 0->0 lds 448->896
+  DIFF d_gemv_4096_t8: vgpr 177->178 sgpr 18->34 vspill 0->0 sspill 0->0 lds 512->1024
+  DIFF p_expert1_wide: vgpr 198->190 sgpr 36->36 vspill 0->0 sspill 0->0 lds 24576->24576
+  DIFF p_expert2: vgpr 202->228 sgpr 44->50 vspill 0->0 sspill 0->0 lds 40960->45056
+  DIFF p_expert2_wide: vgpr 198->216 sgpr 42->46 vspill 0->0 sspill 0->0 lds 49152->53248
+  DIFF p_gemm: vgpr 194->186 sgpr 43->43 vspill 0->0 sspill 0->0 lds 24576->24576
+  DIFF p_gemm_act: vgpr 194->186 sgpr 43->43 vspill 0->0 sspill 0->0 lds 24576->24576
+  NEW d_ffn2_col4_t1: vgpr=83 sgpr=43 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t2: vgpr=105 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t3: vgpr=148 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t4: vgpr=183 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t5: vgpr=216 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t6: vgpr=241 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t7: vgpr=187 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t8: vgpr=188 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_mx_t1: vgpr=76 sgpr=107 vspill=0 sspill=14 lds=35968
+  NEW d_ffn2_mx_t2: vgpr=107 sgpr=107 vspill=0 sspill=14 lds=36096
+  NEW d_ffn2_mx_t3: vgpr=143 sgpr=107 vspill=0 sspill=14 lds=36224
+  NEW d_ffn2_mx_t4: vgpr=177 sgpr=107 vspill=0 sspill=14 lds=36352
+  NEW d_ffn2_mx_t5: vgpr=211 sgpr=107 vspill=0 sspill=14 lds=36480
+  NEW d_ffn2_mx_t6: vgpr=235 sgpr=107 vspill=0 sspill=14 lds=36608
+  NEW d_ffn2_mx_t7: vgpr=179 sgpr=107 vspill=0 sspill=14 lds=36736
+  NEW d_ffn2_mx_t8: vgpr=179 sgpr=107 vspill=0 sspill=14 lds=36864
+=== nemochonkm ===
+  total_opt=293, unchanged_metrics=256, changed=21, added=16
+  SPILLS (17):
+    d_choose_t6: vgpr=256 sgpr=54 vspill=10 sspill=0
+    d_ffn2_mx_t1: vgpr=76 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t2: vgpr=107 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t3: vgpr=143 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t4: vgpr=177 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t5: vgpr=211 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t6: vgpr=235 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t7: vgpr=179 sgpr=107 vspill=0 sspill=14
+    d_ffn2_mx_t8: vgpr=179 sgpr=107 vspill=0 sspill=14
+    d_router_t6: vgpr=256 sgpr=22 vspill=8 sspill=0
+    p_dot_tiles: vgpr=253 sgpr=21 vspill=32 sspill=0
+    p_dot_tiles_s: vgpr=253 sgpr=31 vspill=44 sspill=0
+    p_expert1_wide: vgpr=189 sgpr=38 vspill=396 sspill=0
+    p_sift: vgpr=256 sgpr=32 vspill=24 sspill=0
+    p_sift_few: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_few_l: vgpr=256 sgpr=19 vspill=6 sspill=0
+    p_sift_l: vgpr=256 sgpr=33 vspill=25 sspill=0
+  DIFF d_ffn2_t1: vgpr 255->140 sgpr 107->34 vspill 0->0 sspill 19->0 lds 39424->3456
+  DIFF d_ffn2_t2: vgpr 255->140 sgpr 107->34 vspill 0->0 sspill 19->0 lds 39680->3584
+  DIFF d_ffn2_t3: vgpr 255->142 sgpr 107->34 vspill 0->0 sspill 19->0 lds 39936->3712
+  DIFF d_ffn2_t4: vgpr 255->176 sgpr 107->34 vspill 0->0 sspill 19->0 lds 40192->3840
+  DIFF d_ffn2_t5: vgpr 255->210 sgpr 107->34 vspill 0->0 sspill 19->0 lds 40448->3968
+  DIFF d_ffn2_t6: vgpr 255->234 sgpr 107->34 vspill 0->0 sspill 19->0 lds 40704->4096
+  DIFF d_ffn2_t7: vgpr 255->178 sgpr 107->34 vspill 0->0 sspill 19->0 lds 40960->4224
+  DIFF d_ffn2_t8: vgpr 255->178 sgpr 107->34 vspill 0->0 sspill 19->0 lds 41216->4352
+  DIFF d_gemv_4096_t1: vgpr 50->68 sgpr 18->30 vspill 0->0 sspill 0->0 lds 64->128
+  DIFF d_gemv_4096_t2: vgpr 106->106 sgpr 18->30 vspill 0->0 sspill 0->0 lds 128->256
+  DIFF d_gemv_4096_t3: vgpr 138->142 sgpr 18->30 vspill 0->0 sspill 0->0 lds 192->384
+  DIFF d_gemv_4096_t4: vgpr 170->176 sgpr 18->30 vspill 0->0 sspill 0->0 lds 256->512
+  DIFF d_gemv_4096_t5: vgpr 202->210 sgpr 18->30 vspill 0->0 sspill 0->0 lds 320->640
+  DIFF d_gemv_4096_t6: vgpr 234->234 sgpr 18->38 vspill 0->0 sspill 0->0 lds 384->768
+  DIFF d_gemv_4096_t7: vgpr 177->178 sgpr 20->34 vspill 0->0 sspill 0->0 lds 448->896
+  DIFF d_gemv_4096_t8: vgpr 177->178 sgpr 18->34 vspill 0->0 sspill 0->0 lds 512->1024
+  DIFF p_expert1_wide: vgpr 256->189 sgpr 38->38 vspill 2->396 sspill 0->0 lds 24576->24576
+  DIFF p_expert2: vgpr 240->240 sgpr 48->50 vspill 0->0 sspill 0->0 lds 40960->45056
+  DIFF p_expert2_wide: vgpr 242->242 sgpr 46->46 vspill 0->0 sspill 0->0 lds 49152->53248
+  DIFF p_gemm: vgpr 194->186 sgpr 43->43 vspill 0->0 sspill 0->0 lds 24576->24576
+  DIFF p_gemm_act: vgpr 194->186 sgpr 43->43 vspill 0->0 sspill 0->0 lds 24576->24576
+  NEW d_ffn2_col4_t1: vgpr=83 sgpr=43 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t2: vgpr=105 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t3: vgpr=148 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t4: vgpr=183 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t5: vgpr=216 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t6: vgpr=241 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t7: vgpr=187 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_col4_t8: vgpr=188 sgpr=42 vspill=0 sspill=0 lds=12288
+  NEW d_ffn2_mx_t1: vgpr=76 sgpr=107 vspill=0 sspill=14 lds=35968
+  NEW d_ffn2_mx_t2: vgpr=107 sgpr=107 vspill=0 sspill=14 lds=36096
+  NEW d_ffn2_mx_t3: vgpr=143 sgpr=107 vspill=0 sspill=14 lds=36224
+  NEW d_ffn2_mx_t4: vgpr=177 sgpr=107 vspill=0 sspill=14 lds=36352
+  NEW d_ffn2_mx_t5: vgpr=211 sgpr=107 vspill=0 sspill=14 lds=36480
+  NEW d_ffn2_mx_t6: vgpr=235 sgpr=107 vspill=0 sspill=14 lds=36608
+  NEW d_ffn2_mx_t7: vgpr=179 sgpr=107 vspill=0 sspill=14 lds=36736
+  NEW d_ffn2_mx_t8: vgpr=179 sgpr=107 vspill=0 sspill=14 lds=36864

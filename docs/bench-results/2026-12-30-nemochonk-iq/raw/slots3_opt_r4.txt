@@ -1,0 +1,4 @@
+  req0: pt=46 ct=256 dt=4.75s (53.9 tok/s) | '## PCIe 4.0 x16 bandwidth and MoE expert offloading  PCIe 4.'
+  req1: pt=47 ct=256 dt=4.75s (53.9 tok/s) | '| Aspect | AVX2 on AMD Zen 4 | AVX-512 on AMD Zen 4 | |---|-'
+  req2: pt=38 ct=256 dt=4.65s (55.1 tok/s) | '## 1. Where they fit in a transformer  A typical modern tran'
+  AGGREGATE: 768 completion toks in 4.75s = 161.7 tok/s

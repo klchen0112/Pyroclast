@@ -1,0 +1,21 @@
+3 alternating pairs, base then opt, on Pyroclast 0.7.1 (26b56d0)
+All 6 runs print any-test: PASS; verification prefix identical in each pair.
+
+Q8_0 kernels (us): head, mixer 1 token, mixer 4 tokens
+base: [(959.1, 75.6, 78.4), (968.5, 75.7, 78.3), (966.3, 75.6, 78.7)]
+opt:  [(889.7, 66.2, 74.7), (889.4, 66.2, 75.2), (884.7, 66.3, 74.7)]
+output head: mean 964.63 -> 887.93 us (-7.95%)
+mixer 1 token: mean 75.63 -> 66.23 us (-12.43%)
+mixer 4 tokens: mean 78.47 -> 74.87 us (-4.59%)
+
+MXFP4 kernels (us): first(1,4), second(1,4), 16 groups prompt first, second, wide first, second
+base: [(23.1, 73.5, 15.6, 41.5, 108.7, 282.5, 179.0, 345.7), (23.6, 73.7, 15.6, 41.5, 109.6, 283.7, 179.3, 345.7), (23.4, 73.7, 15.6, 41.4, 109.7, 287.0, 180.6, 344.6)]
+opt:  [(23.4, 73.4, 15.5, 41.5, 110.1, 171.7, 180.0, 202.9), (23.2, 72.8, 15.7, 41.7, 109.1, 171.4, 180.0, 200.4), (23.9, 73.0, 15.7, 42.0, 109.0, 171.5, 180.6, 201.8)]
+first 1: mean 23.37 -> 23.50 us (+0.57%)
+first 4: mean 73.63 -> 73.07 us (-0.77%)
+second 1: mean 15.60 -> 15.63 us (+0.21%)
+second 4: mean 41.47 -> 41.73 us (+0.64%)
+16 groups first: mean 109.33 -> 109.40 us (+0.06%)
+16 groups second: mean 284.40 -> 171.53 us (-39.69%)
+wide first: mean 179.63 -> 180.20 us (+0.32%)
+wide second: mean 345.33 -> 201.70 us (-41.59%)

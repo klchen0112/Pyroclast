@@ -1,0 +1,29 @@
+Pyroclast 0.7.1 on AMD Radeon RX 7900 XTX (gfx1100, RDNA 3, 24 GiB), processor with 8 cores, AVX-512 | other programs hold 1.2 GiB of VRAM, reserving 4.00
+  page-locked 0.8 GiB of RAM in 0.1 s
+  weights loaded after 3.0 s (2.85 GiB in VRAM)
+  page-locked 36.6 GiB of RAM in 3.2 s
+  timed: 43.88 us per expert with 1 token, 527.38 with 32
+  ready after 15.4 s: 6240 of 14336 experts in VRAM, context up to 1048576, prompts in chunks of 16384, 101 us per expert over PCIe
+listening on http://127.0.0.1:8083/v1
+22:06:10Z read 15 of 15 tokens in 0.10 s | wrote 2 at 70.4 tok/s, 1.00 per pass, 72% of experts in VRAM | stop
+22:06:12Z read 44 of 44 tokens in 0.13 s | wrote 512 at 192.0 tok/s, 2.38 per pass, 83% of experts in VRAM | length
+22:06:16Z read 4096 of 4096 tokens in 0.96 s | wrote 425 at 174.9 tok/s, 2.04 per pass, 86% of experts in VRAM | stop
+22:06:22Z read 16360 of 16360 tokens in 3.54 s | wrote 512 at 171.9 tok/s, 2.04 per pass, 85% of experts in VRAM | length
+22:06:24Z read 44 of 44 tokens in 0.17 s | wrote 324 at 196.5 tok/s, 2.20 per pass, 87% of experts in VRAM | stop
+22:06:27Z read 4096 of 4096 tokens in 0.97 s | wrote 322 at 176.7 tok/s, 2.06 per pass, 86% of experts in VRAM | stop
+22:06:34Z read 16360 of 16360 tokens in 3.56 s | wrote 492 at 169.6 tok/s, 2.02 per pass, 85% of experts in VRAM | stop
+22:06:36Z read 44 of 44 tokens in 0.17 s | wrote 429 at 197.5 tok/s, 2.21 per pass, 88% of experts in VRAM | stop
+22:06:40Z read 4096 of 4096 tokens in 0.97 s | wrote 491 at 177.7 tok/s, 2.00 per pass, 88% of experts in VRAM | stop
+22:06:46Z read 16360 of 16360 tokens in 3.55 s | wrote 476 at 170.1 tok/s, 2.03 per pass, 85% of experts in VRAM | stop
+22:06:46Z read 28 of 28 tokens in 0.14 s | wrote 16 at 198.4 tok/s, 2.67 per pass, 76% of experts in VRAM | stop
+22:06:46Z read 36 of 36 tokens in 0.11 s | wrote 13 at 251.3 tok/s, 3.25 per pass, 79% of experts in VRAM | stop
+22:06:47Z read 31 of 31 tokens in 0.11 s | wrote 18 at 201.8 tok/s, 2.57 per pass, 81% of experts in VRAM | stop
+22:06:47Z read 18 of 18 tokens in 0.09 s | wrote 2 at 104.2 tok/s, 1.00 per pass, 84% of experts in VRAM | stop
+22:06:48Z read 4082 of 4082 tokens in 0.97 s | wrote 5 at 95.5 tok/s, 1.25 per pass, 77% of experts in VRAM | stop
+22:06:49Z read 4082 of 4082 tokens in 0.97 s | wrote 5 at 137.6 tok/s, 1.67 per pass, 76% of experts in VRAM | stop
+22:06:53Z read 16346 of 16346 tokens in 3.57 s | wrote 4 at 43.3 tok/s, 2.00 per pass, 63% of experts in VRAM | stop
+22:06:56Z read 16354 of 16354 tokens in 3.56 s | wrote 23 at 155.9 tok/s, 2.88 per pass, 69% of experts in VRAM | stop
+22:06:57Z read 85 of 85 tokens in 0.19 s | wrote 13 at 255.4 tok/s, 3.25 per pass, 82% of experts in VRAM | tool_calls
+22:06:57Z read 98 of 98 tokens in 0.17 s | wrote 22 at 221.0 tok/s, 3.14 per pass, 82% of experts in VRAM | tool_calls
+22:06:57Z read 113 of 113 tokens in 0.17 s | wrote 25 at 241.6 tok/s, 3.12 per pass, 84% of experts in VRAM | tool_calls
+22:06:57Z read 100 of 100 tokens in 0.16 s | wrote 19 at 248.2 tok/s, 3.17 per pass, 88% of experts in VRAM | tool_calls

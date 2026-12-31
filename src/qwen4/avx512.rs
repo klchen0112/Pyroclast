@@ -1,27 +1,35 @@
 // The experts' maths with AVX-512. avx2.rs does the same sums in the same order: change both together.
 use super::experts::{place, place_in, tile, TILE};
 use super::iq;
-use super::kq::{by16, less, look, scales_of, Matrix, Scales, FOUR};
+use super::kq::{books_for, by16, first_of, less, look, scales_of, tight_block, Matrix, Scales, FOUR, IQ2_T};
 use super::nv::UE;
 use crate::gguf::{Q5_0, Q5_1, Q5_K, Q6_K, Q8_0};
 use std::arch::x86_64::*;
 
-/// x / (1 + e^-x)
+/// x / (1 + e^-z)
 #[inline]
 #[target_feature(enable = "avx512f,avx512bw,avx512dq,avx512vl")]
-unsafe fn silu16(x: __m512) -> __m512 {
+unsafe fn over16(x: __m512, z: __m512) -> __m512 {
     let s = _mm512_set1_ps;
-    let t = _mm512_max_ps(_mm512_min_ps(_mm512_sub_ps(_mm512_setzero_ps(), x), s(88.0)), s(-100.0));
+    let t = _mm512_max_ps(_mm512_min_ps(_mm512_sub_ps(_mm512_setzero_ps(), z), s(88.0)), s(-100.0));
     let n = _mm512_roundscale_ps::<0>(_mm512_mul_ps(t, s(std::f32::consts::LOG2_E)));
     let r = _mm512_fnmadd_ps(n, s(-2.121_944_4e-4), _mm512_fnmadd_ps(n, s(0.693_359_4), t));
     let mut p = s(1.0 / 5040.0);
     for c in [1.0 / 720.0, 1.0 / 120.0, 1.0 / 24.0, 1.0 / 6.0, 0.5, 1.0, 1.0] { p = _mm512_fmadd_ps(p, r, s(c)); }
     _mm512_div_ps(x, _mm512_add_ps(_mm512_scalef_ps(p, n), s(1.0)))
 }
-/// out = silu(g) * u for `n` values, a multiple of 16.
+/// See avx2.rs.
+#[inline]
+#[target_feature(enable = "avx512f,avx512bw,avx512dq,avx512vl")]
+unsafe fn act16(x: __m512) -> __m512 {
+    if !super::sizes::GELU { return over16(x, x); }
+    let s = _mm512_set1_ps;
+    over16(x, _mm512_mul_ps(s(1.595_769_1), _mm512_fmadd_ps(_mm512_mul_ps(_mm512_mul_ps(s(0.044715), x), x), x, x)))
+}
+/// out = silu(g) * u (or gelu) for `n` values, a multiple of 16.
 #[target_feature(enable = "avx512f,avx512bw,avx512dq,avx512vl")]
 pub unsafe fn glu(g: *const f32, u: *const f32, out: *mut f32, n: usize) {
-    for i in (0..n).step_by(16) { _mm512_storeu_ps(out.add(i), _mm512_mul_ps(silu16(_mm512_loadu_ps(g.add(i))), _mm512_loadu_ps(u.add(i)))); }
+    for i in (0..n).step_by(16) { _mm512_storeu_ps(out.add(i), _mm512_mul_ps(act16(_mm512_loadu_ps(g.add(i))), _mm512_loadu_ps(u.add(i)))); }
 }
 /// Two blocks of 16 weights, not yet scaled.
 #[inline]
@@ -103,7 +111,11 @@ pub unsafe fn sums(x: *const f32, out: &mut [f32]) { for (i, s) in out.iter_mut(
 /// q of 32 weights as two vectors of f32.
 #[inline]
 #[target_feature(enable = "avx512f,avx512bw,avx512dq,avx512vl")]
-unsafe fn k_block<const TY: u32>(low: *const u8, ext: *const u32, k: usize) -> (__m512, __m512) {
+unsafe fn k_block<const TY: u32>(books: &[u64; 1024], low: *const u8, ext: *const u32, k: usize) -> (__m512, __m512) {
+    if TY == IQ2_T {
+        let q = tight_block(books, low, ext as _, k);
+        return (_mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm256_castsi256_si128(q))), _mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm256_extracti128_si256::<1>(q))));
+    }
     let v = _mm_loadu_si128(low.add(k * 16) as _);
     if !matches!(TY, Q8_0 | Q5_K | Q5_1 | Q5_0 | Q6_K) { // no upper bits: the look-up uses the lower four
         let (t, v) = (_mm512_loadu_ps(FOUR[look(TY)].as_ptr()), _mm512_cvtepu8_epi32(v));
@@ -129,20 +141,20 @@ pub unsafe fn k_rows32<const TY: u32, const KB: usize>(m: Matrix<TY>, q: usize, 
     let mut a = [_mm512_setzero_ps(); 32];
     let mut off = [0f32; 32];
     let mut s = Scales::new();
-    let ext = m.ext;
+    let (ext, books) = (m.ext, books_for(TY));
     let all = m.n / (KB * 32);
     let step = tile(all, q) * 2;
     for c in (0..KB).step_by(2) {
         let at = place_in(all, q, c, KB);
-        if c + 2 < KB { for l in 0..16 { _mm_prefetch::<_MM_HINT_T0>(m.m.add((at + step) * 16 + l * 64) as _); } }
+        if c + 2 < KB { for l in 0..first_of(TY) { _mm_prefetch::<_MM_HINT_T0>(m.m.add((at + step) * first_of(TY) + l * 64) as _); } }
         scales_of(&m, q, c, KB, at, 32, &mut s);
         let xp = x.add(c * 32);
         let v = [_mm512_loadu_ps(xp), _mm512_loadu_ps(xp.add(16)), _mm512_loadu_ps(xp.add(32)), _mm512_loadu_ps(xp.add(48))];
         let t = &sums[c * 2..c * 2 + 4];
         for r in 0..32 {
             let (i, j) = (r * 2, r * 2 + 1);
-            let (l0, h0) = k_block::<TY>(m.m, ext, at + i);
-            let (l1, h1) = k_block::<TY>(m.m, ext, at + j);
+            let (l0, h0) = k_block::<TY>(books, m.m, ext, at + i);
+            let (l1, h1) = k_block::<TY>(books, m.m, ext, at + j);
             if by16(TY) {
                 a[r] = _mm512_fmadd_ps(_mm512_mul_ps(l0, v[0]), _mm512_set1_ps(s.a[i]), a[r]);
                 a[r] = _mm512_fmadd_ps(_mm512_mul_ps(h0, v[1]), _mm512_set1_ps(s.b[i]), a[r]);
@@ -167,17 +179,17 @@ pub unsafe fn k_gemm<const TY: u32, const KB: usize>(m: Matrix<TY>, x: &[*const 
     let mut piece = Piece([0.0; 16 * 64]);
     let pp = piece.0.as_mut_ptr();
     let mut s = Scales::new();
-    let ext = m.ext;
+    let (ext, books) = (m.ext, books_for(TY));
     let all = m.n / (KB * 32);
     for q in (0..rows).step_by(16) {
         let step = tile(all, q) * 2;
         let mut a = [[_mm512_setzero_ps(); 16]; 32];
         for c in (0..KB).step_by(2) {
             let at = place_in(all, q, c, KB);
-            if c + 2 < KB { for l in 0..8 { _mm_prefetch::<_MM_HINT_T0>(m.m.add((at + step) * 16 + l * 64) as _); } }
+            if c + 2 < KB { for l in 0..first_of(TY) / 2 { _mm_prefetch::<_MM_HINT_T0>(m.m.add((at + step) * first_of(TY) + l * 64) as _); } }
             scales_of(&m, q, c, KB, at, 16, &mut s);
             for b in 0..32 {
-                let (lo, hi) = k_block::<TY>(m.m, ext, at + b);
+                let (lo, hi) = k_block::<TY>(books, m.m, ext, at + b);
                 _mm512_store_ps(pp.add(b * 32), _mm512_fmsub_ps(lo, _mm512_set1_ps(s.a[b]), _mm512_set1_ps(s.la[b])));
                 _mm512_store_ps(pp.add(b * 32 + 16), _mm512_fmsub_ps(hi, _mm512_set1_ps(s.b[b]), _mm512_set1_ps(s.lb[b])));
             }

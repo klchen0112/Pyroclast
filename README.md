@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/img/hero.svg" width="880" alt="Pyroclast: large AI models on one Radeon graphics card. Measured on an RX 7900 XTX. NemoChonk Nano 95B: writes 205 and reads up to 5,397 tokens per second, first token after 163 ms; Qwen4 35B-A3B: writes 298 and reads up to 7,126 tokens per second, first token after 136 ms; Muse Glimmer 1.5 30B: writes 165 and reads up to 1,603 tokens per second, first token after 162 ms; Qwen3.8-Flash-Next: writes 90 and reads up to 3,260 tokens per second, first token after 496 ms; DeepSeek V4.1 Flash: writes 48 and reads up to 2,176 tokens per second, first token after 854 ms">
+  <img src="docs/img/hero.svg" width="880" alt="Pyroclast: large AI models on one Radeon graphics card. Measured on an RX 7900 XTX. NemoChonk Nano 95B, Uncensored MXFP4: writes 225 and reads up to 5,495 tokens per second, first token after 163 ms; Qwen4 35B-A3B, UD-Q4_K_XL: writes 306 and reads up to 7,779 tokens per second, first token after 105 ms; Qwen3.8-Flash-Next, UD-Q4_K_XL: writes 90 and reads up to 3,260 tokens per second, first token after 496 ms; Muse Glimmer 1.5 30B, Unbound Q4_K_M: writes 177 and reads up to 1,682 tokens per second, first token after 134 ms; Gemma 4 26B-A4B, QAT UD-Q4_K_XL: writes 384 and reads up to 6,510 tokens per second, first token after 99 ms; Gemma 4 31B, Q4_K_S: writes 159 and reads up to 1,134 tokens per second, first token after 206 ms; DeepSeek V4.1 Flash, GSQ-RCO IQ2_XXS: writes 48 and reads up to 2,176 tokens per second, first token after 854 ms">
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.6.24-257de0" alt="Version 0.6.24"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.7.5-257de0" alt="Version 0.7.5"></a>
   <a href="docs/HARDWARE.md"><img src="https://img.shields.io/badge/GPU-RDNA%203%20%7C%20RDNA%202%20and%204%20(experimental)-ED1C24?logo=amd" alt="GPU: Radeon RDNA 3; RDNA 2 and 4 experimental"></a>
   <a href="docs/HARDWARE.md#ram-and-system"><img src="https://img.shields.io/badge/OS-Windows%2011%20%7C%20Linux-0078D4" alt="Windows 11 and Linux"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-noncommercial-lightgrey" alt="License: noncommercial"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
 </p>
 
 <p align="center">
@@ -26,15 +26,9 @@ model it supports. You use it on a page in your browser: get a model there, star
 except that what you write stays on your computer.
 
 <p align="center">
-  <a href="docs/USAGE.md#page-in-the-browser"><img src="docs/img/page-status.png" width="880" alt="The Status page of Pyroclast with 4-bit Qwen4 at work: reading 5,879 and writing 433 tokens per second in total, four agents with their speeds, graphs of the last minute, what limits the speed, the load of the PC and what fills the graphics memory"></a><br>
-  <sub>Version 0.6.1 with 4-bit Qwen4 and four agents at once on an RX 7900 XTX. <a href="docs/USAGE.md#page-in-the-browser">More about the page</a></sub>
+  <a href="docs/USAGE.md#page-in-the-browser"><img src="docs/img/page-status.png" width="880" alt="The Status page of Pyroclast with 4-bit Qwen4 at work: reading 5,737 and writing about 420 tokens per second in total, four agents with their speeds, graphs of the last minute, what limits the speed, the load of the PC and what fills the graphics memory"></a><br>
+  <sub>Version 0.7.3 with 4-bit Qwen4 and four agents at once on an RX 7900 XTX. <a href="docs/USAGE.md#page-in-the-browser">More about the page</a></sub>
 </p>
-
-**New in 0.6.24:** [several agents at once](docs/USAGE.md#several-agents-at-once) with Muse Glimmer too. **In 0.6.23:** a new chat page that can [look things up on the internet](docs/USAGE.md#looking-things-up-on-the-internet) if you let it, a bar for long prompts, [deleting models](docs/USAGE.md#delete-a-model) and [filters for Get models](docs/USAGE.md#get-models). [Changelog](CHANGELOG.md#0623---2026-12-27)
-
-**New in 0.6.22:** [finetunes of Qwen3.8-Flash-Next](docs/MODELS.md#qwen38-flash-next-finetunes-and-other-files), and one search for all models. [Changelog](CHANGELOG.md#0622---2026-12-27)
-
-**New in 0.6.2:** a fix for very long NemoChonk chats, [longer chats in the same memory](docs/MODELS.md#a-chat-in-fewer-bits) for NemoChonk and Muse, and [NemoChonk in 2 and 3 bits](docs/MODELS.md#nemochonk-in-2-and-3-bits-gsq-rco). [What else changed](CHANGELOG.md#062---2026-12-26)
 
 > [!NOTE]
 > **Testers wanted:** the page on Linux, where it has not been tried yet; [NemoChonk and 8-bit Qwen4 with 32 GB of RAM](docs/bench-results/2026-12-23-experts-on-ssd/README.md) and an SSD, and
@@ -43,13 +37,14 @@ except that what you write stays on your computer.
 
 ## Models
 
-| Model family | What runs | Needs | Longest chat |
-| --- | --- | --- | ---: |
-| **[NemoChonk Nano 95B](docs/MODELS.md#nemochonk-nano-95b)** | the original and [finetunes](docs/MODELS.md#nemochonk-finetunes-and-other-files) | 28 GiB of RAM (2-bit) to 47 GiB (4-bit), or 32 GB and an SSD | 1,048,576 tokens |
-| **[Qwen4 35B-A3B](docs/MODELS.md#qwen4-35b-a3b)** | the original and [finetunes](docs/MODELS.md#qwen4-finetunes-and-other-files) | 29 GiB of RAM (3-bit) to 53 GiB (8-bit), or 32 GB and an SSD | 675,840 tokens |
-| **[Muse Glimmer 1.5 30B](docs/MODELS.md#muse-glimmer-15-30b)** | the original and [finetunes](docs/MODELS.md#muse-finetunes-and-other-files) | a card with 16 GB (3-bit) to 24 GB (4-bit) | 761,856 tokens |
-| **[Qwen3.8-Flash-Next](docs/MODELS.md#qwen38-flash-next)** | the original and [finetunes](docs/MODELS.md#qwen38-flash-next-finetunes-and-other-files) | 96 GB of RAM, a 24 GB card and an SSD | 262,144 tokens |
-| **[DeepSeek V4.1 Flash](docs/MODELS.md#deepseek-v41-flash)** | one 2-bit file | 96 GB of RAM, a 24 GB card and a fast SSD | 1,048,576 tokens |
+| | Model family | What runs | Needs | Longest chat |
+| --- | --- | --- | --- | ---: |
+| <img src="docs/img/makers/mistral.svg" width="28" alt="Mistral AI"> | **[NemoChonk Nano 95B](docs/MODELS.md#nemochonk-nano-95b)** | the original and [finetunes](docs/MODELS.md#nemochonk-finetunes-and-other-files) | 28 GiB of RAM (2-bit) to 47 GiB (4-bit), or 32 GB and an SSD | 1,048,576 tokens |
+| <img src="docs/img/makers/qwen.svg" width="28" alt="Qwen"> | **[Qwen4 35B‑A3B](docs/MODELS.md#qwen4-35b-a3b)** | the original and [finetunes](docs/MODELS.md#qwen4-finetunes-and-other-files) | 29 GiB of RAM (3-bit) to 53 GiB (8-bit), or 32 GB and an SSD | 675,840 tokens |
+| <img src="docs/img/makers/qwen.svg" width="28" alt="Qwen"> | **[Qwen3.8‑Flash‑Next](docs/MODELS.md#qwen38-flash-next)** | the original and [finetunes](docs/MODELS.md#qwen38-flash-next-finetunes-and-other-files) | 96 GB of RAM, a 24 GB card and an SSD | 262,144 tokens |
+| <img src="docs/img/makers/meta.svg" width="28" alt="Meta"> | **[Muse Glimmer 1.5 30B](docs/MODELS.md#muse-glimmer-15-30b)** | the original and [finetunes](docs/MODELS.md#muse-finetunes-and-other-files) | a card with 16 GB (3-bit) to 24 GB (4-bit) | 761,856 tokens |
+| <img src="docs/img/makers/deepseek.svg" width="28" alt="DeepSeek"> | **[DeepSeek V4.1 Flash](docs/MODELS.md#deepseek-v41-flash)** | one 2-bit file | 96 GB of RAM, a 24 GB card and a fast SSD | 1,048,576 tokens |
+| <img src="docs/img/makers/gemma.svg" width="28" alt="Google Gemma"> | **[Gemma 4](docs/MODELS.md#gemma-4)** | 26B-A4B and 31B, 4-bit | a 24 GB card | 262,144 tokens (31B: 35,840) |
 
 All of them read pictures, call tools, answer in JSON and think before they answer, if you want. Finetunes run in the common formats; the page checks a file before you download it.
 The longest chat is what fitted on a card with 24 GB, with the smallest file of the family; larger files leave less room. [Which file to take, and all tested ones](docs/MODELS.md#which-one)
@@ -58,22 +53,23 @@ The longest chat is what fitted on a card with 24 GB, with the smallest file of 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/models-dark.svg">
-  <img src="docs/img/models-light.svg" width="880" alt="Pyroclast against another engine. NemoChonk Nano 95B against Valinor: writes 205 instead of 154 tokens per second, reads 5,001 instead of 2,588. Qwen4 35B-A3B, 4-bit against Avalon: writes 298 instead of 157 tokens per second, reads 6,631 instead of 3,987. Qwen4 35B-A3B, 8-bit against Avalon: writes 203 instead of 122 tokens per second, reads 6,095 instead of 4,068. Qwen4 35B-A3B, 3-bit against Avalon: writes 305 instead of 169 tokens per second, reads 6,691 instead of 5,321. Muse Glimmer 1.5 30B, 4-bit against Avalon: writes 165 instead of 84 tokens per second, reads 1,572 instead of 1,090. Muse Glimmer 1.5 30B, 3-bit against Avalon: writes 240 instead of 107 tokens per second, reads 1,502 instead of 1,074. Qwen3.8-Flash-Next, 4-bit against Avalon: writes 90 instead of 69 tokens per second, reads 2,716 instead of 2,022. DeepSeek V4.1 Flash, 2-bit, not compared: writes 48 tokens per second, reads 1,549.">
+    <img src="docs/img/models-light.svg" width="880" alt="How fast Pyroclast is on an RX 7900 XTX. NemoChonk Nano 95B, Uncensored MXFP4: writes 225 tokens per second, reads 5,175. Qwen4 35B-A3B, UD-Q4_K_XL: writes 306 tokens per second, reads 7,287. Qwen4 35B-A3B, UD-Q8_K_XL: writes 211 tokens per second, reads 6,550. Qwen4 35B-A3B, UD-Q3_K_XL: writes 324 tokens per second, reads 7,309. Qwen3.8-Flash-Next, UD-Q4_K_XL: writes 90 tokens per second, reads 2,716. Muse Glimmer 1.5 30B, Unbound Q4_K_M: writes 177 tokens per second, reads 1,650. Muse Glimmer 1.5 30B, GSQ-RCO IQ3_XXS: writes 241 tokens per second, reads 1,548. Gemma 4 26B-A4B, QAT UD-Q4_K_XL: writes 384 tokens per second, reads 5,933. Gemma 4 31B, Q4_K_S: writes 159 tokens per second, reads 1,079. DeepSeek V4.1 Flash, GSQ-RCO IQ2_XXS: writes 48 tokens per second, reads 1,549.">
 </picture>
 
-Reading speed depends on the length of the prompt, and the lead shrinks with longer ones: with Qwen4 in 8 bits, the two engines are about equal at 32K tokens.
-Pyroclast itself no longer slows down with long prompts of Qwen4: [130,000 tokens are read as fast as 32,000](docs/bench-results/2026-12-22-long-prompts/README.md).
-One quick run each, so small differences mean nothing. Avalon cannot run DeepSeek V4.1 Flash, so there is no comparison for it.
+Reading speed depends on the length of the prompt. With Qwen4, long ones are no slower: [130,000 tokens are read as fast as 32,000](docs/bench-results/2026-12-22-long-prompts/README.md).
+One quick run each, so small differences mean nothing.
 
 **Writing code:** where a coding tool shows files and the model repeats parts of them, 0.5.5 is [7 to 21% faster than 0.5.3](docs/bench-results/2026-12-23-copies/README.md#with-version-055).
 
-**[All numbers](docs/BENCHMARKS.md)** · [NemoChonk](docs/benchmarks/nemochonk.md) · [Qwen4](docs/benchmarks/qwen4.md) · [Muse Glimmer](docs/benchmarks/muse.md) · [Qwen3.8-Flash-Next](docs/benchmarks/flash-next.md) · [DeepSeek](docs/benchmarks/deepseek.md) · [from version to version](docs/benchmarks/versions.md)
+**[All numbers](docs/BENCHMARKS.md)** · [NemoChonk](docs/benchmarks/nemochonk.md) · [Qwen4](docs/benchmarks/qwen4.md) · [Muse Glimmer](docs/benchmarks/muse.md) · [Qwen3.8-Flash-Next](docs/benchmarks/flash-next.md) · [DeepSeek](docs/benchmarks/deepseek.md) · [Gemma 4](docs/benchmarks/gemma.md) · [from version to version](docs/benchmarks/versions.md)
+
+**On other PCs:** [speeds measured by users](docs/benchmarks/community.md), by model and graphics card, from the RX 6800M in a laptop to the RX 7900 XTX.
 
 ## Will it run on my PC?
 
 | | Graphics card | Processor | System |
 | --- | --- | --- | --- |
-| ✅ **Tested**, some with [certain models only](docs/HARDWARE.md#graphics-cards) | RX 7900 XTX, RX 7900 XT, RX 7800 XT, RX 9070 XT, RX 9060 XT, RX 6800 XT | Ryzen 9 9950X3D and 5950X, Ryzen 7 5700X, 5800X3D and 7700 | Windows 11, Windows 10 (one report), Linux (the page not yet) |
+| ✅ **Tested**, some with [certain models only](docs/HARDWARE.md#graphics-cards) | RX 7900 XTX, RX 7900 XT, RX 7800 XT, RX 9070 XT, RX 9060 XT, RX 6950 XT, RX 6800 XT, RX 6800M | Ryzen 9 9950X3D and 5950X, Ryzen 7 5700X, 5800X3D and 7700 | Windows 11, Windows 10 (one report), Linux (the page not yet) |
 | 🟡 **Should work** | other RX 7000 and Radeon PRO W7000 | any other with AVX2 | |
 | 🧪 **Experimental** | other RX 6000 from the RX 6600 up, other RX 9000, graphics inside Ryzen processors | | |
 | ❌ **No** | RX 6500 XT, RX 6400, RX 5000 and older, NVIDIA, Intel | without AVX2, ARM | macOS |
@@ -82,7 +78,7 @@ Building it needs ROCm 10.2. On Windows, running it needs only a current graphic
 
 ## Getting started
 
-For Windows. On Linux, follow [Pyroclast on Linux](docs/LINUX-PORT.md#building-and-running).
+For Windows. On Linux, follow [Pyroclast on Linux](docs/LINUX-PORT.md#building-and-running) or use [Docker](docs/DOCKER.md).
 
 **1. Make a folder** `AI` with ROCm 10.2 for Windows in `AI\rocm-10.2`. If you have installed ROCm already, skip that: `HIP_PATH`, which its installer sets, is enough.
 
@@ -93,6 +89,8 @@ git clone https://github.com/AlienTekOrigin/Pyroclast
 cd Pyroclast
 cargo build --release
 ```
+
+That builds for the graphics card in your PC. After changing the card, or to run the program on another PC, build again with `$env:PYROCLAST_CHIPS="all"`, which takes much longer. [More build options](docs/DEVELOPMENT.md)
 
 **3. Double-click `open-pyroclast.bat`.** The page opens in your browser and leads through the rest: it checks your PC, shows which models fit, downloads the one you
 choose and starts it. Close programs that use a lot of graphics memory first.
@@ -125,8 +123,8 @@ $body = @{ messages = @(@{ role = "user"; content = "Hello! Who are you?" }) } |
 
 ## Good to know
 
-- **Speed never costs quality.** Pyroclast skips nothing, and with Qwen4 it stays closer to a full-precision calculation than Avalon and Strata:
-  [the numbers](docs/QUALITY.md). It guesses ahead, but keeps only what the model would have written anyway.
+- **Speed never costs quality.** Pyroclast skips nothing and stays very close to a full-precision calculation: [the numbers](docs/QUALITY.md).
+  It guesses ahead, but keeps only what the model would have written anyway.
 - **Long chats continue at once.** Only what is new gets read, and several chats stay ready in RAM.
 - **Private.** What you write stays on your PC, unless you let the chat search the internet. Only programs on your own PC can connect, unless you [open it to your network](docs/USAGE.md#start-options).
 - **One model, one graphics card.** Answers come one after another, or [several at once](docs/USAGE.md#several-agents-at-once) with `--slots`.
@@ -140,7 +138,7 @@ $body = @{ messages = @(@{ role = "user"; content = "Hello! Who are you?" }) } |
 | [Hardware](docs/HARDWARE.md) | graphics cards, processors, memory |
 | [Using it](docs/USAGE.md) | the page, opencode, start options, API |
 | [Benchmarks](docs/BENCHMARKS.md) | every number and how it was measured |
-| [Quality](docs/QUALITY.md) | how exactly it calculates, against Avalon and Strata |
+| [Quality](docs/QUALITY.md) | how exactly it calculates |
 | [How it works](docs/HOW-IT-WORKS.md) | why it is fast |
 | [Linux](docs/LINUX-PORT.md) | setup and test results |
 | [For developers](docs/DEVELOPMENT.md) | source code, tests, tools |
@@ -148,9 +146,9 @@ $body = @{ messages = @(@{ role = "user"; content = "Hello! Who are you?" }) } |
 
 ## License and credits
 
-Free for noncommercial use under its [own license](LICENSE), © 2026 AlienTekOrigin. Selling it or using it in a paid product or service is not allowed.
+Open source under the [MIT license](LICENSE), © 2026 AlienTekOrigin and the Pyroclast contributors. You may use, change and sell it, companies too.
 The model files have their own licenses.
 
-Thanks to Mistral AI, Qwen, Meta and DeepSeek for the models; AtomicChat, Unsloth, nokeep labs and ISTA-DASLab for the GGUF files; GGZ14 for BetterBench; chaples55 for Valinor (before: Avalon-TP)
-and its published numbers; and freriadoc for Avalon. The Linux version is the work of [tanc](https://github.com/tanc);
-[tuukka-miettinen](https://github.com/tuukka-miettinen), [noctrex](https://github.com/noctrex) and [kpolo528491](https://github.com/kpolo528491) contributed code.
+Thanks to Mistral AI, Qwen, Meta, DeepSeek and Google for the models; AtomicChat, Unsloth, nokeep labs and ISTA-DASLab for the GGUF files; GGZ14 for BetterBench; chaples55 for Valinor (before: Avalon-TP)
+and its published numbers; and freriadoc for Avalon. The Linux version is the work of [tanc](https://github.com/tanc), and Gemma 4 support that of [ppkrol](https://github.com/ppkrol);
+[tuukka-miettinen](https://github.com/tuukka-miettinen), [noctrex](https://github.com/noctrex) and [kpolo528491](https://github.com/kpolo528491) contributed code. The makers' logos are from [Lobe Icons](docs/img/makers/README.md).

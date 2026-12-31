@@ -726,32 +726,58 @@ enum Phase { /// nothing written yet
 pub struct Rules { m: Machine, at: u32, phase: Phase, tools: bool, words: Arc<Words>, /// Muse: what stands in the head so far, and what may stand there
     head: Vec<u8>, heads: Vec<Vec<u8>>, called: bool, pub redrawn: usize, /// how many tokens a thought may have, and has
     budget: Option<usize>, thought: usize, /// only the thought is limited, not the answer
-    pub free: bool }
+    pub free: bool, /// after how many tokens the thoughts end if there is no answer yet, how many there are, and whether that ended them
+    answer_by: Option<usize>, written: usize, cut: bool, /// no thought may begin
+    no_thoughts: bool }
 impl Rules {
     /// `schema`: None for any JSON object. `think`: whether the answer may begin with thoughts.
     pub fn new(schema: Option<&J>, words: Arc<Words>, think: bool, tools: bool) -> Result<Rules, String> {
         let m = machine(schema)?;
-        Ok(Rules { at: m.start, m, phase: if think { Phase::Open } else { Phase::Json }, tools, words, head: vec![], heads: vec![], called: false, redrawn: 0, budget: None, thought: 0, free: false })
+        Ok(Rules { at: m.start, m, phase: if think { Phase::Open } else { Phase::Json }, tools, words, head: vec![], heads: vec![], called: false, redrawn: 0, budget: None, thought: 0, free: false, answer_by: None, written: 0, cut: false, no_thoughts: false })
     }
     /// For Muse Glimmer: thoughts, comments and calls of `tools` as it likes, but what it says to the user has to be JSON. Without a
     /// `schema` it has to call a tool. `within`: the answer begins within the message to the user.
     pub fn muse(schema: Option<Option<&J>>, words: Arc<Words>, tools: &[String], within: bool) -> Result<Rules, String> {
         let m = machine(schema.flatten())?;
         let heads = ["self", "commentary"].into_iter().chain(schema.map(|_| "user")).chain(tools.iter().map(|t| t.as_str())).map(|t| format!("assistant to={t}").into_bytes()).collect();
-        Ok(Rules { at: m.start, m, phase: if within { Phase::Json } else { Phase::Head }, tools: !tools.is_empty(), words, head: b"assistant".to_vec(), heads, called: false, redrawn: 0, budget: None, thought: 0, free: false })
+        Ok(Rules { at: m.start, m, phase: if within { Phase::Json } else { Phase::Head }, tools: !tools.is_empty(), words, head: b"assistant".to_vec(), heads, called: false, redrawn: 0, budget: None, thought: 0, free: false, answer_by: None, written: 0, cut: false, no_thoughts: false })
+    }
+    /// Muse: the thoughts have to end now. Not once it has begun to answer or to call a tool.
+    fn late(&self) -> bool { !self.called && matches!(self.phase, Phase::Thinking | Phase::Head | Phase::Next) && self.answer_by.is_some_and(|n| self.written >= n) }
+    /// Then: the end of the thought, and after it a message to the user or to a tool.
+    fn muse_late(&mut self, id: u32) -> bool {
+        use crate::tok::muse::*;
+        match self.phase {
+            Phase::Thinking => id == END_OF_MESSAGE,
+            Phase::Next => id == START,
+            _ => {
+                let w = self.words.clone();
+                let special = w.tk.is_special(id);
+                let mut ways = self.heads.iter().filter(|h| !matches!(&h[..], b"assistant to=self" | b"assistant to=commentary")).filter_map(|h| h.strip_prefix(&self.head[..])).peekable();
+                // the name of another recipient has begun already: that message comes, and ends at once if it is a thought
+                if ways.peek().is_none() { return self.free || self.muse_head(id); }
+                if special { id == MESSAGE && ways.any(|r| r.is_empty()) } else { let b = w.tk.bytes(id); !b.is_empty() && ways.any(|r| r.starts_with(b)) }
+            }
+        }
+    }
+    fn muse_head(&self, id: u32) -> bool {
+        if self.words.tk.is_special(id) { return id == crate::tok::muse::MESSAGE && self.heads.contains(&self.head); }
+        let b = self.words.tk.bytes(id);
+        !b.is_empty() && self.heads.iter().any(|h| h.strip_prefix(&self.head[..]).is_some_and(|r| r.starts_with(b)))
     }
     fn muse_allows(&mut self, id: u32) -> bool {
         use crate::tok::muse::*;
+        if self.late() { return self.muse_late(id); }
+        if self.free { return true; }
         let w = self.words.clone();
         match self.phase {
+            Phase::Head => self.muse_head(id),
             _ if !w.tk.is_special(id) => match self.phase {
                 Phase::Json => { let b = w.tk.bytes(id); !b.is_empty() && self.m.run(self.at, b) != DEAD }
-                Phase::Head => { let b = w.tk.bytes(id); !b.is_empty() && self.heads.iter().any(|h| h.strip_prefix(&self.head[..]).is_some_and(|r| r.starts_with(b))) }
                 Phase::Next => false,
                 _ => true,
             },
             Phase::Json => id == END_OF_TURN && self.m.states[self.at as usize].end,
-            Phase::Head => id == MESSAGE && self.heads.contains(&self.head),
             Phase::Next => id == START || id == END_OF_TURN && self.called,
             Phase::Call => id == END_OF_MESSAGE || id == END_OF_TURN,
             _ => id == END_OF_MESSAGE,
@@ -761,6 +787,12 @@ impl Rules {
         use crate::tok::muse::*;
         match id {
             START => { self.head.clear(); self.phase = Phase::Head; }
+            MESSAGE if self.free => {
+                let head = String::from_utf8_lossy(&self.head);
+                let to = crate::muse::chat::recipient(&head).unwrap_or("user");
+                self.phase = if to == "self" { Phase::Thinking } else { Phase::Open };
+                self.called |= !matches!(to, "self" | "commentary");
+            }
             MESSAGE => self.phase = match &self.head[..] { b"assistant to=self" | b"assistant to=commentary" => Phase::Thinking, b"assistant to=user" => Phase::Json, _ => { self.called = true; Phase::Call } },
             END_OF_MESSAGE => self.phase = Phase::Next,
             END_OF_TURN => {}
@@ -778,9 +810,28 @@ impl Rules {
     pub fn thinking(mut self) -> Rules { self.phase = Phase::Thinking; self }
     /// Free text, for `budget`.
     pub fn text(words: Arc<Words>) -> Result<Rules, String> { Ok(Rules { free: true, ..Rules::new(None, words, true, true)? }) }
+    /// Free text for every model, for `answer_by`. `thinking`: it begins within a thought.
+    pub fn open(tk: Arc<Tokenizer>, tools: &[String], thinking: bool) -> Result<Rules, String> {
+        let muse = tk.family == Family::Muse;
+        let words = Arc::new(Words { list: vec![], tk }); // free text needs no list
+        if muse { return Ok(Rules { free: true, ..Rules::muse(Some(None), words, tools, false)? }); }
+        let r = Rules::text(words)?;
+        Ok(if thinking { r.thinking() } else { r })
+    }
     /// Ends a thought after `n` tokens: then only the mark that closes it is allowed. Not for Muse, whose thoughts are messages.
     pub fn budget(mut self, n: usize) -> Rules { self.budget = Some(n); self }
-    fn spent(&self) -> bool { self.phase == Phase::Thinking && self.budget.is_some_and(|b| self.thought >= b) }
+    /// If the model still has not begun to answer after `n` tokens, its thoughts end there. Whatever comes earlier stays as it is.
+    pub fn answer_by(mut self, n: usize) -> Rules { self.answer_by = Some(n); self }
+    /// The answer is a tool call that the server has begun: a thought in the middle of it would lose the call.
+    pub fn no_thoughts(mut self) -> Rules { self.no_thoughts = true; self }
+    fn spent(&self) -> bool { self.phase == Phase::Thinking && (self.budget.is_some_and(|b| self.thought >= b) || !self.called && self.answer_by.is_some_and(|n| self.written >= n)) }
+    /// For the window: what the rules did.
+    pub fn told(&self) -> String {
+        let what = if !self.free { "JSON" } else if self.budget.is_some() { "limited thought" } else { "" };
+        let mut s = if what.is_empty() { String::new() } else { format!(" | {what}, {} tokens redrawn", self.redrawn) };
+        if self.cut && self.budget.is_none() { s += " | thoughts ended early to leave room for the answer"; }
+        s
+    }
     /// DeepSeek: how a tool call begins, which no JSON does.
     fn calls(&self, id: u32) -> bool {
         let tk = &self.words.tk;
@@ -789,6 +840,7 @@ impl Rules {
     pub fn allows(&mut self, id: u32) -> bool {
         if !self.heads.is_empty() { return self.muse_allows(id); }
         if self.spent() { return id == self.words.tk.c.think_end; }
+        if self.no_thoughts && id == self.words.tk.c.think { return false; }
         if self.free { return true; }
         if self.calls(id) { return true; }
         let c = self.words.tk.c;
@@ -803,8 +855,9 @@ impl Rules {
     }
     /// Takes in a token that is allowed.
     pub fn take(&mut self, id: u32) {
+        self.written += 1;
         if !self.heads.is_empty() { return self.muse_take(id); }
-        if self.phase == Phase::Thinking { self.thought += 1; }
+        if self.phase == Phase::Thinking { self.thought += 1; self.called |= id == self.words.tk.c.think_end; }
         if self.free { let c = self.words.tk.c; if id == c.think { self.phase = Phase::Thinking; } else if id == c.think_end { self.phase = Phase::Open; } return; }
         if self.calls(id) { self.phase = if self.words.tk.bytes(id) == b"<" { Phase::Call } else { Phase::Json }; return; }
         let c = self.words.tk.c;
@@ -823,7 +876,13 @@ impl Rules {
     /// Takes every forbidden token out of the running.
     pub fn mask(&mut self, logits: &mut [f32]) {
         self.redrawn += 1;
-        if self.spent() { let end = self.words.tk.c.think_end as usize; for (i, l) in logits.iter_mut().enumerate() { if i != end { *l = f32::NEG_INFINITY; } } return; }
+        if !self.heads.is_empty() && self.late() {
+            self.cut = true;
+            for (i, l) in logits.iter_mut().enumerate() { if !self.allows(i as u32) { *l = f32::NEG_INFINITY; } }
+            return;
+        }
+        if self.spent() { self.cut = true; let end = self.words.tk.c.think_end as usize; for (i, l) in logits.iter_mut().enumerate() { if i != end { *l = f32::NEG_INFINITY; } } return; }
+        if self.no_thoughts { logits[self.words.tk.c.think as usize] = f32::NEG_INFINITY; }
         if self.free { return; }
         let mut ok = vec![false; logits.len()];
         let usual = self.words.tk.usual();
@@ -971,6 +1030,82 @@ mod tests {
         let (mut m, mut d, mut n) = (m(s), Dice(1234567), 0);
         while n < 300 { if let Some(t) = random(&mut m, &mut d) { assert!(valid(&J::parse(&t).unwrap_or_else(|e| panic!("{t}: {e}"))), "{t}"); n += 1; } }
     }
+    /// A tokenizer with these words alone, and the control tokens in their places.
+    fn toy(family: Family, words: &[&str]) -> (Arc<Tokenizer>, impl Fn(&str) -> u32) {
+        let own: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        (Arc::new(Tokenizer::toy(family, words)), move |w: &str| own.iter().position(|x| x == w).unwrap() as u32)
+    }
+    fn allowed(r: &mut Rules, n: usize) -> Vec<u32> { let mut l = vec![0f32; n]; r.mask(&mut l); (0..n as u32).filter(|&i| l[i as usize] == 0.0).collect() }
+    #[test] fn muse_answers_in_time() {
+        use tok::muse::*;
+        let (tk, w) = toy(Family::Muse, &["assistant", " to", "=self", "=user", "=comment", "ary", "=ls", " well", "{}"]);
+        let n = tk.len();
+        let open = |tools: &[&str], by: usize| Rules::open(tk.clone(), &tools.iter().map(|t| t.to_string()).collect::<Vec<_>>(), false).unwrap().answer_by(by);
+        let think = |r: &mut Rules, more: usize| for id in [w(" to"), w("=self"), MESSAGE].into_iter().chain((0..more).map(|_| w(" well"))) { assert!(r.allows(id)); r.take(id); };
+        // the thought ends after 10 tokens, and then only a message to the user can follow
+        let mut r = open(&[], 10);
+        think(&mut r, 7);
+        for want in [END_OF_MESSAGE, START, w("assistant"), w(" to"), w("=user"), MESSAGE] { assert_eq!(allowed(&mut r, n), [want]); assert!(r.allows(want)); r.take(want); }
+        assert!(r.told().contains("ended early"));
+        // the answer itself is free, whatever its length
+        for _ in 0..50 { assert!(r.allows(w(" well")) && r.allows(END_OF_TURN)); r.take(w(" well")); }
+        assert_eq!(allowed(&mut r, n).len(), n);
+        // a tool may be called instead, but not after another thought
+        let mut r = open(&["ls"], 10);
+        think(&mut r, 7);
+        for id in [END_OF_MESSAGE, START, w("assistant"), w(" to")] { assert!(r.allows(id)); r.take(id); }
+        assert_eq!(allowed(&mut r, n), [w("=user"), w("=ls")]);
+        for id in [w("=ls"), MESSAGE, w(" well"), END_OF_MESSAGE, START, w("assistant"), w(" to"), w("=self"), MESSAGE, w(" well")] { assert!(r.allows(id)); r.take(id); }
+        // an answer that comes in time meets no rule at all
+        let mut r = open(&[], 11);
+        think(&mut r, 2);
+        for id in [END_OF_MESSAGE, START, w("assistant"), w(" to"), w("=user"), MESSAGE].into_iter().chain((0..20).map(|_| w(" well"))) { assert_eq!(allowed(&mut r, n).len(), n); r.take(id); }
+        assert_eq!(r.told(), "");
+        // the limit falls within the name of the recipient: that thought comes, and is empty
+        let mut r = open(&[], 2);
+        for id in [w(" to"), w("=self")] { assert!(r.allows(id)); r.take(id); }
+        assert!(r.allows(MESSAGE));
+        r.take(MESSAGE);
+        assert_eq!(allowed(&mut r, n), [END_OF_MESSAGE]);
+        // no room for thoughts
+        let mut r = open(&[], 0);
+        assert_eq!(allowed(&mut r, n), [w(" to")]);
+        r.take(w(" to"));
+        assert_eq!(allowed(&mut r, n), [w("=user")]);
+        // an answer in JSON: comments must end as well
+        let mut r = Rules::muse(Some(None), Arc::new(Words::new(tk.clone())), &[], false).unwrap().answer_by(10);
+        for id in [w(" to"), w("=comment"), w("ary"), MESSAGE].into_iter().chain((0..6).map(|_| w(" well"))) { assert!(r.allows(id)); r.take(id); }
+        for want in [END_OF_MESSAGE, START, w("assistant"), w(" to"), w("=user"), MESSAGE, w("{}"), END_OF_TURN] { assert_eq!(allowed(&mut r, n), [want]); assert!(r.allows(want)); r.take(want); }
+    }
+    #[test] fn others_answer_in_time() {
+        let (tk, w) = toy(Family::Qwen, &["well"]);
+        let (n, c, well) = (tk.len(), tk.c, w("well"));
+        for within in [true, false] {
+            let mut r = Rules::open(tk.clone(), &[], within).unwrap().answer_by(6);
+            if !within { assert!(r.allows(c.think)); r.take(c.think); }
+            for _ in !within as usize..6 { assert!(r.allows(well) && r.allows(c.think_end)); r.take(well); }
+            assert_eq!(allowed(&mut r, n), [c.think_end]);
+            r.take(c.think_end);
+            for _ in 0..20 { assert_eq!(allowed(&mut r, n).len(), n); r.take(well); }
+        }
+        let mut r = Rules::open(tk.clone(), &[], true).unwrap().answer_by(6);
+        for id in [well, c.think_end, well, well, well, well, well, well, c.think, well] { assert!(r.allows(id)); r.take(id); }
+        assert_eq!((r.allows(well), r.told()), (true, String::new()));
+    }
+    /// A tool call that the server has begun: everything goes but a thought, in which the call would be lost.
+    #[test] fn a_begun_call_has_no_thoughts() {
+        let (tk, w) = toy(Family::Qwen, &["{}", "well"]);
+        let (n, c) = (tk.len(), tk.c);
+        let mut r = Rules::open(tk.clone(), &[], false).unwrap().no_thoughts();
+        for id in [w("{}"), c.calls, w("well"), w("{}"), c.eos] {
+            assert!(!r.allows(c.think) && r.allows(id));
+            assert_eq!(allowed(&mut r, n), (0..n as u32).filter(|&i| i != c.think).collect::<Vec<_>>());
+            r.take(id);
+        }
+        assert_eq!(r.told(), "");
+        // without it thoughts are free
+        assert!(Rules::open(tk, &[], false).unwrap().allows(c.think));
+    }
     /// With the model's own words: set PYROCLAST_MODEL to the model folder and run with --ignored.
     /// A thought ends after so many tokens, and nothing else is touched. Needs a model's tokenizer: PYROCLAST_MODEL.
     #[test] #[ignore] fn limited_thoughts() {
@@ -996,6 +1131,26 @@ mod tests {
                     else { let b = tk.encode("{")[0]; assert!(r.allows(b)); }
                 }
             }
+        }
+    }
+    /// Muse's own words, after a prompt as the server makes it. Needs a Muse model's tokenizer: PYROCLAST_MODEL.
+    #[test] #[ignore] fn muse_ends_real_thoughts() {
+        use tok::muse::*;
+        let g = crate::gguf::Gguf::open(std::path::Path::new(&std::env::var("PYROCLAST_MODEL").unwrap())).unwrap();
+        let tk = Arc::new(Tokenizer::load(&g).unwrap());
+        for tools in ["", r#","tools":[{"type":"function","function":{"name":"get_weather","parameters":{}}}]"#] {
+            let b = J::parse(&format!(r#"{{"messages":[{{"role":"user","content":"Hi"}}],"max_tokens":100{tools}}}"#)).unwrap();
+            let p = crate::prompt::build(&b, &tk, &Default::default(), None).unwrap();
+            assert!(crate::prompt::thoughts_open(&b) && !crate::muse::chat::within(&p.ids));
+            let mut r = Rules::open(tk.clone(), &p.tools, false).unwrap().answer_by(crate::prompt::thoughts_until(100));
+            for id in [tk.encode(" to=self"), vec![MESSAGE], tk.encode(" well").repeat(40)].concat().into_iter().take(36) { assert!(r.allows(id)); r.take(id); }
+            for id in [vec![END_OF_MESSAGE, START], tk.encode("assistant"), tk.encode(" to=user"), vec![MESSAGE]].concat() {
+                let ok = allowed(&mut r, tk.len());
+                println!("{:?} among {}: {:?}", String::from_utf8_lossy(tk.bytes(id)), ok.len(), ok.iter().map(|&i| String::from_utf8_lossy(tk.bytes(i)).to_string()).collect::<Vec<_>>());
+                assert!(ok.contains(&id) && ok.len() < 30 && ok.iter().all(|&i| r.allows(i)));
+                r.take(id);
+            }
+            assert_eq!(allowed(&mut r, tk.len()).len(), tk.len());
         }
     }
     #[test] #[ignore] fn real_words() {

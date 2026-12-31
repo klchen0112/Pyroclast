@@ -1,0 +1,114 @@
+{
+ "prose, English": [
+  {
+   "cache_n": 4,
+   "prompt_n": 27,
+   "prompt_ms": 103.8,
+   "prompt_per_second": 260.0,
+   "predicted_n": 300,
+   "predicted_ms": 3694.0,
+   "predicted_per_second": 80.9,
+   "draft_n": 521,
+   "draft_n_accepted": 158,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  },
+  {
+   "cache_n": 5,
+   "prompt_n": 17,
+   "prompt_ms": 108.6,
+   "prompt_per_second": 156.6,
+   "predicted_n": 300,
+   "predicted_ms": 3102.6,
+   "predicted_per_second": 96.4,
+   "draft_n": 475,
+   "draft_n_accepted": 181,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  }
+ ],
+ "prose, Polish": [
+  {
+   "cache_n": 4,
+   "prompt_n": 31,
+   "prompt_ms": 104.4,
+   "prompt_per_second": 296.9,
+   "predicted_n": 300,
+   "predicted_ms": 3261.9,
+   "predicted_per_second": 91.7,
+   "draft_n": 396,
+   "draft_n_accepted": 173,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  },
+  {
+   "cache_n": 4,
+   "prompt_n": 34,
+   "prompt_ms": 110.1,
+   "prompt_per_second": 308.7,
+   "predicted_n": 300,
+   "predicted_ms": 3540.2,
+   "predicted_per_second": 84.5,
+   "draft_n": 417,
+   "draft_n_accepted": 162,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  }
+ ],
+ "code": [
+  {
+   "cache_n": 4,
+   "prompt_n": 30,
+   "prompt_ms": 104.8,
+   "prompt_per_second": 286.2,
+   "predicted_n": 300,
+   "predicted_ms": 1954.0,
+   "predicted_per_second": 153.0,
+   "draft_n": 372,
+   "draft_n_accepted": 227,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  },
+  {
+   "cache_n": 6,
+   "prompt_n": 20,
+   "prompt_ms": 103.2,
+   "prompt_per_second": 193.7,
+   "predicted_n": 300,
+   "predicted_ms": 1697.2,
+   "predicted_per_second": 176.2,
+   "draft_n": 393,
+   "draft_n_accepted": 240,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  }
+ ],
+ "JSON": [
+  {
+   "cache_n": 4,
+   "prompt_n": 42,
+   "prompt_ms": 112.1,
+   "prompt_per_second": 374.8,
+   "predicted_n": 300,
+   "predicted_ms": 1173.8,
+   "predicted_per_second": 254.7,
+   "draft_n": 367,
+   "draft_n_accepted": 262,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  },
+  {
+   "cache_n": 9,
+   "prompt_n": 34,
+   "prompt_ms": 110.1,
+   "prompt_per_second": 308.8,
+   "predicted_n": 300,
+   "predicted_ms": 1155.8,
+   "predicted_per_second": 258.7,
+   "draft_n": 390,
+   "draft_n_accepted": 263,
+   "expert_n": 0,
+   "expert_n_vram": 0
+  }
+ ]
+}

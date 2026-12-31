@@ -60,6 +60,8 @@ installed WIC codec.
 
 ## Building and running
 
+To run it in a container instead, without ROCm or Rust on the host, see [Pyroclast in Docker](DOCKER.md).
+
 ```sh
 export PYROCLAST_ROCM=/path/to/rocm        # a ROCm SDK: llvm/bin/clang++ to build, lib/libamdhip64.so* to run
 cargo build --release                      # or: PYROCLAST_CHIPS=gfx1100 cargo build --release
@@ -73,6 +75,32 @@ cargo build --release                      # or: PYROCLAST_CHIPS=gfx1100 cargo b
 
 `PYROCLAST_ROCM` may be omitted when a `rocm` folder sits beside the repository, the SDK is in `/opt/rocm`, or `HIP_PATH` or `ROCM_PATH` names its folder. Models are
 found in `../models/` as on Windows (see the README), and the same command-line options apply.
+
+## Installing from AUR (for Arch Linux)
+
+Pyroclast is packaged for Arch Linux and published in the [AUR](https://aur.archlinux.org/packages/pyroclast) as `pyroclast` (by [ponleou](https://github.com/ponleou)). With an AUR helper:
+
+```sh
+yay -S pyroclast # or paru, or any other AUR helpers
+```
+
+The package installs it to `/opt/pyroclast/` rather than using source checkout from the repository. Because the installed location is root-owned, all relative directories and files accessed during runtime are patched to `~/.pyroclast`. This includes (not limited to):
+
+| File | Source checkout | AUR package |
+| --- | --- | --- |
+| Model files | `models/` | `~/.pyroclast/models/` |
+| Settings file | `<repo>/settings.json` | `~/.pyroclast/settings.json` |
+| Logs (`start.log`, `engine.log`, `server.log`, `speeds.json`) | `<repo>/logs/` | `~/.pyroclast/logs/` |
+| Saved chats on disk (`--keep-chats`) | `<repo>/saved-chats/` | `~/.pyroclast/saved-chats/` |
+| Benchmark results (from `bench.py`) | `<repo>/docs/bench-results/` | `~/.pyroclast/docs/bench-results/` |
+
+The package installs:
+
+- `pyroclast`, which runs `<repo>/pyroclast.sh`
+- `pyroclast-engine`, which runs `<repo>/run.sh` or the Cargo release binary (`<repo>/target/release/pyroclast`)
+- non-dev tools from `<repo>/tools/` (`bench.py` and `server_test.py`) are stored in `/opt/pyroclast/tools/` 
+
+If a run fails with a permission error, or by trying to read/write under `/opt`, it is probably a packaging problem. Please report it on the [AUR](https://aur.archlinux.org/packages/pyroclast) rather than in this repository.
 
 ## Checks on the Ryzen 9 5950X
 
@@ -136,6 +164,17 @@ grep AnonHugePages /proc/"$pid"/smaps_rollup
 ```
 
 Remove the environment line and restart the service to restore the default.
+
+## Slow starts on a PC that has been on for long
+
+[One owner](https://github.com/AlienTekOrigin/Pyroclast/issues/100) of an RX 7800 XT with 62 GB of RAM saw the same model load in 18 to 20 seconds after a restart and in 117 to 314 after hours
+of use: the system had hardly any large free blocks of RAM left to page-lock. Asking Linux to put the free RAM together before the start brought it down to 85:
+
+```
+echo 1 | sudo tee /proc/sys/vm/compact_memory
+```
+
+Measured with 0.5.10. Pyroclast does not do this itself, because it needs administrator rights.
 
 ## Notes
 

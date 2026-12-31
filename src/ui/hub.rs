@@ -1,4 +1,4 @@
-// "Get models": what can be downloaded from Hugging Face and what belongs to it. The models in OFFERS have fixed lists of files.
+// Models to download: what can be downloaded from Hugging Face and what belongs to it. The models in OFFERS have fixed lists of files.
 // Of any other one the first megabytes are read before the download, which is where a file says what is in it: the same check as for the
 // files on this PC then says whether it can run.
 //
@@ -31,7 +31,11 @@ const QWEN: &str = "unsloth/Qwen4-35B-A3B-GGUF";
 const QWEN_EYES: Take = t(QWEN, "mmproj-BF16.gguf", "Qwen4-35B-A3B-GGUF", Role::Eyes);
 const META: &str = "meta-models/Muse-Glimmer-1.5-30B-GGUF";
 const NEXT: &str = "unsloth/Qwen3.8-Flash-Next-GGUF";
-const OFFERS: [Offer; 10] = [
+const G31: &str = "unsloth/gemma-4-31B-it-GGUF";
+const G31Q: &str = "unsloth/gemma-4-31B-it-qat-GGUF";
+const G26: &str = "unsloth/gemma-4-26B-A4B-it-GGUF";
+const G26Q: &str = "unsloth/gemma-4-26B-A4B-it-qat-GGUF";
+const OFFERS: [Offer; 15] = [
     Offer { id: "qwen4-4bit", file: "Qwen4-35B-A3B-UD-Q4_K_XL", kind: Kind::Qwen4, title: "Qwen4 35B-A3B", quant: "UD-Q4_K_XL", bits: 4, about: "Fast, and a good all-rounder for chat and code.",
         take: &[t(QWEN, "UD-Q4_K_XL/*.gguf", "Qwen4-35B-A3B-GGUF/UD-Q4_K_XL", Role::Model), QWEN_EYES] },
     Offer { id: "qwen4-3bit", file: "Qwen4-35B-A3B-UD-Q3_K_XL", kind: Kind::Qwen4, title: "Qwen4 35B-A3B", quant: "UD-Q3_K_XL", bits: 3, about: "For cards with 12 or 16 GB: faster there than the 4-bit file, but less exact.",
@@ -52,6 +56,16 @@ const OFFERS: [Offer; 10] = [
     Offer { id: "muse", file: "Muse-Glimmer-1.5-30B-Unbound-Q4_K_M", kind: Kind::Muse, title: "Muse Glimmer 1.5 30B Unbound", quant: "Q4_K_M", bits: 4, about: "Larger than the INT4 file, for cards with 24 GB. Its refusals were removed: its makers warn that it also follows harmful instructions.",
         take: &[t("nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF", "Muse-Glimmer-1.5-30B-Unbound-Q4_K_M.gguf", "Muse-Glimmer-1.5-30B-Unbound-GGUF", Role::Model),
             t("nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF", "dflash-Muse-Glimmer-1.5-30B-Q4_0.gguf", "Muse-Glimmer-1.5-30B-Unbound-GGUF", Role::Draft), t("nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF", "mmproj-Muse-Glimmer-1.5-30B-Unbound-BF16.gguf", "Muse-Glimmer-1.5-30B-Unbound-GGUF", Role::Eyes)] },
+    Offer { id: "gemma-26b-qat", file: "gemma-4-26B-A4B-it-qat-UD-Q4_K_XL", kind: Kind::Gemma26, title: "Gemma 4 26B-A4B", quant: "QAT-UD-Q4_K_XL", bits: 4, about: "Google's mixture of experts, trained by Google to lose little in 4 bits. The fastest Gemma, for cards with 24 GB.",
+        take: &[t(G26Q, "gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf", "gemma-4-26B-A4B-it-qat-GGUF", Role::Model), t(G26Q, "mtp-gemma-4-26B-A4B-it.gguf", "gemma-4-26B-A4B-it-qat-GGUF", Role::Draft), t(G26Q, "mmproj-BF16.gguf", "gemma-4-26B-A4B-it-qat-GGUF", Role::Eyes)] },
+    Offer { id: "gemma-26b", file: "gemma-4-26B-A4B-it-UD-Q4_K_M", kind: Kind::Gemma26, title: "Gemma 4 26B-A4B", quant: "UD-Q4_K_M", bits: 4, about: "The ordinary 4-bit file, made from the original model without further training. Fits as a whole on a card with 24 GB.",
+        take: &[t(G26, "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf", "gemma-4-26B-A4B-it-GGUF", Role::Model), t(G26, "mtp-gemma-4-26B-A4B-it.gguf", "gemma-4-26B-A4B-it-GGUF", Role::Draft), t(G26, "mmproj-BF16.gguf", "gemma-4-26B-A4B-it-GGUF", Role::Eyes)] },
+    Offer { id: "gemma-26b-8bit", file: "gemma-4-26B-A4B-it-UD-Q8_K_XL", kind: Kind::Gemma26, title: "Gemma 4 26B-A4B", quant: "UD-Q8_K_XL", bits: 8, about: "Closest to the original model. With 24 GB on the card about a third of it stays in RAM.",
+        take: &[t(G26, "gemma-4-26B-A4B-it-UD-Q8_K_XL.gguf", "gemma-4-26B-A4B-it-GGUF", Role::Model), t(G26, "mtp-gemma-4-26B-A4B-it.gguf", "gemma-4-26B-A4B-it-GGUF", Role::Draft), t(G26, "mmproj-BF16.gguf", "gemma-4-26B-A4B-it-GGUF", Role::Eyes)] },
+    Offer { id: "gemma-31b-qat", file: "gemma-4-31B-it-qat-UD-Q4_K_XL", kind: Kind::Gemma31, title: "Gemma 4 31B", quant: "QAT-UD-Q4_K_XL", bits: 4, about: "Google's larger model, trained by Google to lose little in 4 bits. Lies on a 24 GB card as a whole, with chats of about 35K tokens.",
+        take: &[t(G31Q, "gemma-4-31B-it-qat-UD-Q4_K_XL.gguf", "gemma-4-31B-it-qat-GGUF", Role::Model), t(G31Q, "mtp-gemma-4-31B-it.gguf", "gemma-4-31B-it-qat-GGUF", Role::Draft), t(G31Q, "mmproj-BF16.gguf", "gemma-4-31B-it-qat-GGUF", Role::Eyes)] },
+    Offer { id: "gemma-31b", file: "gemma-4-31B-it-Q4_K_S", kind: Kind::Gemma31, title: "Gemma 4 31B", quant: "Q4_K_S", bits: 4, about: "Google's larger model lies on the graphics card as a whole, for cards with 24 GB. Chats of about 35K tokens, longer ones with chat memory in fewer bits.",
+        take: &[t(G31, "gemma-4-31B-it-Q4_K_S.gguf", "gemma-4-31B-it-GGUF", Role::Model), t(G31, "mtp-gemma-4-31B-it.gguf", "gemma-4-31B-it-GGUF", Role::Draft), t(G31, "mmproj-BF16.gguf", "gemma-4-31B-it-GGUF", Role::Eyes)] },
     Offer { id: "flash-next", file: "Qwen3.8-Flash-Next-UD-Q4_K_XL", kind: Kind::FlashNext, title: "Qwen3.8-Flash-Next", quant: "UD-Q4_K_XL", bits: 4, about: "Much larger than Qwen4 35B. Made and tested with 96 GB of RAM.",
         take: &[t("unsloth/Qwen3.8-Flash-Next-GGUF", "UD-Q4_K_XL/*.gguf", "Qwen3.8-Flash-Next-UD-Q4_K_XL-GGUF", Role::Model), t("unsloth/Qwen3.8-Flash-Next-GGUF", "MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "Qwen3.8-Flash-Next-UD-Q4_K_XL-GGUF", Role::Draft),
             t("unsloth/Qwen3.8-Flash-Next-GGUF", "mmproj-BF16.gguf", "Qwen3.8-Flash-Next-UD-Q4_K_XL-GGUF", Role::Eyes)] },
@@ -68,11 +82,14 @@ fn family(k: Kind) -> [Option<Take>; 3] {
         Kind::Qwen4 => [Some(t(QWEN, "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf", "", Role::Draft)), Some(QWEN_EYES), Some(t(QWEN, "engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file", "", Role::Table))],
         Kind::Muse => [Some(t(META, "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", "", Role::Draft)), Some(t(META, "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf", "", Role::Eyes)), None],
         Kind::FlashNext => [Some(t(NEXT, "MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf", "", Role::Draft)), Some(t(NEXT, "mmproj-BF16.gguf", "", Role::Eyes)), None],
+        Kind::Gemma26 => [Some(t(G26, "mtp-gemma-4-26B-A4B-it.gguf", "", Role::Draft)), Some(t(G26, "mmproj-BF16.gguf", "", Role::Eyes)), None],
+        Kind::Gemma31 => [Some(t(G31, "mtp-gemma-4-31B-it.gguf", "", Role::Draft)), Some(t(G31, "mmproj-BF16.gguf", "", Role::Eyes)), None],
         _ => [None, None, None],
     }
 }
 /// What to search for: the names under which the families are found. The number: how many numbers such a model has, in billions.
-const FAMILIES: [(&str, &str, Kind, f64); 5] = [("qwen4", "Qwen4-35B-A3B", Kind::Qwen4, 56.4), ("nemochonk", "NemoChonk-Nano-95B", Kind::NemoChonk, 95.0), ("muse", "Muse-Glimmer-1.5-30B", Kind::Muse, 27.9), ("flash-next", "Qwen3.8-Flash-Next", Kind::FlashNext, 179.6), ("deepseek", "DeepSeek-V4.1-Flash", Kind::DeepSeek, 500.0)];
+const FAMILIES: [(&str, &str, Kind, f64); 7] = [("qwen4", "Qwen4-35B-A3B", Kind::Qwen4, 56.4), ("nemochonk", "NemoChonk-Nano-95B", Kind::NemoChonk, 95.0), ("muse", "Muse-Glimmer-1.5-30B", Kind::Muse, 27.9),
+    ("gemma-26b", "gemma-4-26B-A4B", Kind::Gemma26, 25.2), ("gemma-31b", "gemma-4-31B", Kind::Gemma31, 30.7), ("flash-next", "Qwen3.8-Flash-Next", Kind::FlashNext, 179.6), ("deepseek", "DeepSeek-V4.1-Flash", Kind::DeepSeek, 500.0)];
 /// The orders the page offers, as the site calls them.
 const ORDERS: [&str; 4] = ["downloads", "likes", "lastModified", "createdAt"];
 /// A project in the list of a search. `bits`: of the models in it, by the names of its files, each with how it would fit this PC.
@@ -89,6 +106,8 @@ fn belongs(of: &str, arch: &str, total: f64) -> bool {
         "nemochonk" => matches!(arch, "nemochonk" | "mistral5"),
         "muse" => arch == "muse-glimmer",
         "deepseek" => arch == "deepseek41",
+        "gemma-26b" => arch == "gemma4" && (24e9..27e9).contains(&total),
+        "gemma-31b" => arch == "gemma4" && (29e9..33e9).contains(&total),
         _ => false,
     }
 }
@@ -116,9 +135,16 @@ pub fn fit(kind: Kind, main: u64, draft: u64, card: f64, ram: f64) -> (Level, St
             else if without <= card { (Slow, format!("Tight on your card with {card:.0} GB: switch its draft model off in the settings. It then writes much more slowly.")) }
             else { (No, format!("Too large for your card with {card:.0} GB: it needs about {:.0} GB.", without.ceil())) }
         }
+        Kind::Gemma31 => {
+            // on the card as a whole. Q4_K_S with its draft model and a chat of 22,528 tokens took 21 GiB; it was run with 24 GB only
+            let (with, without) = (main + draft + 4.0, main + 3.0);
+            if with <= card { (Good, "Fits on your graphics card.".into()) }
+            else if without <= card { (Slow, format!("Tight on your card with {card:.0} GB: switch its draft model off in the settings. It then writes much more slowly. It was only tested with 24 GB.")) }
+            else { (No, format!("Too large for your card with {card:.0} GB: it needs about {:.0} GB.", without.ceil())) }
+        }
         _ if card < 7.5 => (No, format!("Your card has {card:.0} GB. Nobody has run it with less than 8 GB.")),
-        Kind::NemoChonk | Kind::Qwen4 => {
-            // with 32 GB of RAM both were run with a part on the SSD
+        Kind::NemoChonk | Kind::Qwen4 | Kind::Gemma26 => {
+            // with 32 GB of RAM the first two were run with a part on the SSD; Gemma with less RAM only as `--ram` imitates it
             if ram >= main + 5.0 { (Good, "Fits into the memory of your PC.".into()) }
             else if ram >= 29.0 { (Slow, format!("Larger than your RAM ({ram:.0} GB): a part of it stays on the drive, which has to be an SSD. It runs, but slower.")) }
             else { (No, format!("Your PC has {ram:.0} GB of RAM. It was never run with less than 32 GB.")) }
@@ -240,9 +266,10 @@ impl Hub {
 
     /// The models of our list. Nothing is asked for on the internet, so the sizes are those of the files on the day they were tested.
     pub fn offers(card: f64, ram: f64) -> String {
-        const SIZES: [(&str, u64, u64, u64); 10] = [("qwen4-4bit", 36_239_364_384, 0, 37_142_186_528), ("qwen4-3bit", 30_881_001_760, 0, 31_783_823_904), ("qwen4", 62_290_657_568, 2_006_805_984, 65_200_285_696), ("qwen4-unbound", 35_505_197_504, 0, 36_408_019_424),
+        const SIZES: [(&str, u64, u64, u64); 15] = [("qwen4-4bit", 36_239_364_384, 0, 37_142_186_528), ("qwen4-3bit", 30_881_001_760, 0, 31_783_823_904), ("qwen4", 62_290_657_568, 2_006_805_984, 65_200_285_696), ("qwen4-unbound", 35_505_197_504, 0, 36_408_019_424),
             ("nemochonk", 53_382_543_904, 3_530_492_736, 60_288_515_360), ("muse-3bit", 12_627_774_976, 1_883_980_192, 16_176_048_928), ("muse-int4", 15_686_273_440, 1_883_980_192, 19_234_547_392), ("muse", 20_137_128_224, 1_573_620_736, 25_563_535_680),
-            ("flash-next", 111_334_654_778, 2_786_568_256, 115_028_765_978), ("deepseek", 249_400_979_751, 8_506_280_032, 258_879_467_879)];
+            ("flash-next", 111_334_654_778, 2_786_568_256, 115_028_765_978), ("deepseek", 249_400_979_751, 8_506_280_032, 258_879_467_879),
+            ("gemma-26b-qat", 14_249_047_104, 251_939_328, 15_695_814_688), ("gemma-26b", 16_947_541_728, 461_766_816, 18_604_136_800), ("gemma-26b-8bit", 27_636_232_928, 461_766_816, 29_292_828_000), ("gemma-31b-qat", 17_287_670_048, 279_955_968, 18_768_352_512), ("gemma-31b", 17_399_835_584, 514_687_104, 19_115_249_184)];
         let list: Vec<String> = OFFERS.iter().map(|o| {
             let (_, main, draft, all) = SIZES.iter().find(|s| s.0 == o.id).unwrap();
             let (level, say) = fit(o.kind, *main, *draft, card, ram);
@@ -405,13 +432,13 @@ impl Project {
 pub fn word(l: Level) -> &'static str { match l { Level::Good => "good", Level::Slow => "slow", Level::No => "no", Level::Unknown => "" } }
 /// Whether a helper for the model in `dir` is on this PC already, where the loader finds it by itself: beside it or beside another model.
 fn here(dir: &Path, kind: Kind, role: Role) -> bool {
-    let wide = match kind { Kind::NemoChonk => crate::nemochonk::model::H, Kind::Qwen4 => crate::qwen4::model::H, Kind::Muse => crate::muse::model::H, Kind::FlashNext => crate::flash::model::H, _ => return false } as i64;
+    let wide = match kind { Kind::NemoChonk => crate::nemochonk::model::H, Kind::Qwen4 => crate::qwen4::model::H, Kind::Muse => crate::muse::model::H, Kind::FlashNext => crate::flash::model::H, Kind::Gemma26 => crate::gemma::moe::model::H, Kind::Gemma31 => crate::gemma::dense::model::H, _ => return false } as i64;
     let up = dir.parent().unwrap_or(dir);
     let is = |n: &str| if role == Role::Eyes { (n.starts_with("mmproj-") || n.ends_with("-mmproj.gguf")) && n.ends_with(".gguf") } else { gguf::is_draft(n) };
     let good = |g: &Gguf| if role == Role::Eyes { crate::picture::Kind::of(g) == Some(reader(kind)) && g.int("clip.vision.projection_dim").is_none_or(|n| n == wide) } else { draft_of(kind, g) };
     [dir, up].iter().any(|d| std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| is(&e.file_name().to_string_lossy()) && Gguf::open(&e.path()).is_ok_and(|g| good(&g)))) || gguf::draft_near(dir, |n| is(n), good).is_some()
 }
-fn reader(k: Kind) -> crate::picture::Kind { match k { Kind::NemoChonk => crate::picture::Kind::Nemo, Kind::Muse => crate::picture::Kind::Muse, Kind::DeepSeek => crate::picture::Kind::Deep, _ => crate::picture::Kind::Qwen } }
+fn reader(k: Kind) -> crate::picture::Kind { match k { Kind::NemoChonk => crate::picture::Kind::Nemo, Kind::Muse => crate::picture::Kind::Muse, Kind::DeepSeek => crate::picture::Kind::Deep, Kind::Gemma26 | Kind::Gemma31 => crate::picture::Kind::Gemma, _ => crate::picture::Kind::Qwen } }
 /// Whether a file is a draft model for this family.
 fn draft_of(k: Kind, g: &Gguf) -> bool {
     let head = |b: usize, h: usize| g.tensors.get(&format!("blk.{b}.nextn.eh_proj.weight")).is_some_and(|t| t.dims == [2 * h, h]);
@@ -420,6 +447,8 @@ fn draft_of(k: Kind, g: &Gguf) -> bool {
         Kind::Qwen4 => head(crate::qwen4::model::BLOCKS, crate::qwen4::model::H),
         Kind::FlashNext => head(crate::flash::model::BLOCKS, crate::flash::model::H),
         Kind::Muse => crate::muse::draft::Draft::fits(g),
+        Kind::Gemma26 => crate::gemma::draft::Draft::fits(g, crate::gemma::moe::model::H),
+        Kind::Gemma31 => crate::gemma::draft::Draft::fits(g, crate::gemma::dense::model::H),
         _ => false,
     }
 }
@@ -472,6 +501,8 @@ mod tests {
             assert_eq!((belongs("qwen4", "qwen4exp", total), belongs("flash-next", "qwen4exp", total)), (small, large), "{total}");
         }
         assert!(belongs("muse", "muse-glimmer", 27_854_794_240.0) && belongs("nemochonk", "mistral5", 0.0) && belongs("deepseek", "deepseek41", 0.0));
+        // Gemma 4 comes in more sizes than the two
+        for (total, small, large) in [(25_233_142_046.0, true, false), (30_697_345_596.0, false, true), (7_518_069_290.0, false, false)] { assert_eq!((belongs("gemma-26b", "gemma4", total), belongs("gemma-31b", "gemma4", total)), (small, large), "{total}"); }
         assert!(!belongs("qwen4", "qwen35moe", 35e9) && !belongs("muse", "", 0.0) && !belongs("", "qwen4exp", 0.0));
     }
     #[test] fn only_plain_paths() {
@@ -523,6 +554,10 @@ mod tests {
         assert_eq!(fit(Kind::Muse, g(14.6), g(1.8), 20.0, 32.0).0, Level::Good);
         assert_eq!(fit(Kind::Muse, g(18.8), g(1.5), 24.0, 32.0).0, Level::Good);
         assert_eq!(fit(Kind::Muse, g(18.8), g(1.5), 16.0, 96.0).0, Level::No);
+        assert_eq!(fit(Kind::Gemma31, g(16.5), g(0.5), 24.0, 32.0).0, Level::Good);
+        assert_eq!(fit(Kind::Gemma31, g(16.5), g(0.5), 20.0, 32.0).0, Level::Slow);
+        assert_eq!(fit(Kind::Gemma31, g(30.4), g(0.5), 24.0, 96.0).0, Level::No);
+        assert_eq!(fit(Kind::Gemma26, g(25.7), g(0.4), 24.0, 64.0).0, Level::Good);
         assert_eq!(fit(Kind::Qwen4, g(33.7), 0, 24.0, 64.0).0, Level::Good);
         assert_eq!(fit(Kind::Qwen4, g(33.7), 0, 12.0, 32.0).0, Level::Slow);
         assert_eq!(fit(Kind::NemoChonk, g(49.7), g(3.3), 16.0, 16.0).0, Level::No);

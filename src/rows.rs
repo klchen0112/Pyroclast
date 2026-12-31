@@ -29,6 +29,9 @@ pub struct Rows { s: Arc<Shared>, /// random reads per second, measured at the s
     pub speed: f64 }
 
 struct Job { row: u32, from: u32, n: u32 }
+/// A read that fails is tried again so many times, about 20 seconds in all: a virus scanner or a resting drive may refuse for a moment.
+const TRIES: usize = 36;
+fn pause(tries: usize) -> std::time::Duration { std::time::Duration::from_millis(20 << tries.min(5)) }
 /// Rows on their way. Whoever drops it early loses nothing but the rows.
 pub struct Batch { jobs: Vec<Job>, to: Vec<usize>, own: Vec<u8>, next: AtomicUsize, left: AtomicUsize, bad: AtomicBool }
 impl Batch {
@@ -129,9 +132,9 @@ mod drive {
             let again = |s: usize, doing: &mut Vec<Option<(Arc<Batch>, usize, usize)>>, free: &mut Vec<usize>| {
                 loop {
                     let (b, i, tries) = doing[s].as_mut().unwrap();
-                    if *tries == 3 { self.over(b, *i, None); doing[s] = None; free.push(s); return; }
+                    if *tries == TRIES { self.over(b, *i, None); doing[s] = None; free.push(s); return; }
+                    std::thread::sleep(pause(*tries));
                     *tries += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(20));
                     if begin(s, b.jobs[*i].row) { return; }
                 }
             };
@@ -213,7 +216,7 @@ mod drive {
                 loop {
                     match f.as_ref().ok().and_then(|f| self.read(f, b.jobs[i].row, &mut buf).ok()) {
                         Some(x) => { self.over(&b, i, Some(x)); break; }
-                        None if tries < 3 => { tries += 1; std::thread::sleep(std::time::Duration::from_millis(20)); }
+                        None if tries < TRIES && f.is_ok() => { std::thread::sleep(pause(tries)); tries += 1; }
                         None => { self.over(&b, i, None); break; }
                     }
                 }
